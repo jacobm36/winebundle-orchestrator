@@ -29,6 +29,7 @@ from winebundle_config import (  # noqa: E402
 from local_setup import (  # noqa: E402
     LocalSetup, browse, check_runner, check_source, default_runner, places)
 import batocera  # noqa: E402
+from boomrunner import Boomrunner  # noqa: E402
 import system_check  # noqa: E402
 
 
@@ -131,6 +132,7 @@ class WinebundleServer(ThreadingHTTPServer):
         self.launch_lock = threading.Lock()
         self.jobs = JobStore()
         self.local = LocalSetup()
+        self.boom = Boomrunner(trust=LocalSetup._trust)
         # Set by the app window when it needs an in-page Quit button (no title bar).
         self.on_quit = None
 
@@ -295,11 +297,26 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": str(exc)})
             return
 
+        if path == "/api/boom" or path.startswith("/api/boom/"):
+            if not self._authorized():
+                self._send_json(403, {"error": "invalid session token"})
+                return
+            try:
+                if path == "/api/boom":
+                    self._send_json(200, {"games": self.server.boom.list(),
+                                          "available": not self.server.local.batocera})
+                else:
+                    self._send_json(200, self.server.boom.get(path.removeprefix("/api/boom/")))
+            except (ConfigError, OSError) as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
+
         pages = {
             "/": STATIC / "local.html",
             "/app.css": STATIC / "app.css",
             "/local": STATIC / "local.html",
             "/local.js": STATIC / "local.js",
+            "/boom.js": STATIC / "boom.js",
         }
         if self.server.builder:
             pages.update({"/builder": STATIC / "index.html", "/app.js": STATIC / "app.js"})
@@ -336,6 +353,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             if path == "/api/quit" and self.server.on_quit:
                 self.server.on_quit()
                 self._send_json(200, {"quitting": True})
+                return
+            if path.startswith("/api/boom/"):
+                self._boom(path.removeprefix("/api/boom/").split("/"), request)
                 return
             if path.startswith("/api/local/"):
                 parts = path.removeprefix("/api/local/").split("/")
@@ -374,6 +394,28 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"error": "not found"})
         except (AttributeError, ConfigError, OSError, subprocess.SubprocessError) as exc:
             self._send_json(400, {"error": str(exc)})
+
+    def _boom(self, parts, request):
+        boom = self.server.boom
+        if parts == ["scan"]:
+            self._send_json(200, boom.scan(request.get("source")))
+        elif parts == ["describe"]:
+            self._send_json(200, boom.describe(request.get("scan"), request.get("folders") or {}))
+        elif parts == ["discard"]:
+            boom.discard(request.get("scan"))
+            self._send_json(200, {"discarded": True})
+        elif parts == ["add"]:
+            self._send_json(200, boom.add(request.get("scan"), request))
+        elif len(parts) == 2 and parts[1] == "play":
+            self._send_json(200, boom.play(parts[0]))
+        elif len(parts) == 2 and parts[1] == "shortcuts":
+            self._send_json(200, boom.shortcuts(parts[0], request.get("menu"), request.get("desktop")))
+        elif len(parts) == 2 and parts[1] == "engine":
+            self._send_json(200, boom.set_engine(parts[0], request.get("engine")))
+        elif len(parts) == 2 and parts[1] == "remove":
+            self._send_json(200, boom.remove(parts[0]))
+        else:
+            raise ConfigError("invalid Boomrunner request")
 
 
 def main():

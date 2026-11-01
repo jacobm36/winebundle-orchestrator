@@ -6,6 +6,7 @@
   <title>Winebundle - Your Windows games</title>
   <link rel="stylesheet" href="/app.css">
   <script src="/local.js" defer></script>
+  <script src="/boom.js" defer></script>
 </head>
 <body class="local-setup">
   <header class="app-bar">
@@ -56,6 +57,10 @@
               <strong>An installed game</strong>
               <span>The game's own .exe, already copied to this computer.</span>
             </button>
+            <button id="welcome-boom" class="welcome-choice" type="button" hidden>
+              <strong>Doom, Quake or Duke Nukem 3D</strong>
+              <span>Boomrunner keeps just the game files and plays them with your own engine.</span>
+            </button>
           </div>
           <p id="welcome-add-status" class="field-status error" role="status"></p>
         </li>
@@ -81,6 +86,10 @@
             <strong>An installed game</strong>
             <span>The game's own .exe, already copied to this computer.</span>
           </button>
+          <button id="add-boom" class="welcome-choice" type="button" hidden>
+            <strong>Doom, Quake or Duke Nukem 3D</strong>
+            <span>Boomrunner keeps just the game files from a GOG installer, disc or Steam folder.</span>
+          </button>
         </div>
         <p class="drop-hint">Or drag a game file onto this window.</p>
         <p id="add-status" class="field-status" role="status"></p>
@@ -90,7 +99,7 @@
         <button id="system-banner-open" class="secondary" type="button">Open system check</button>
       </div>
       <div class="section-heading library-heading">
-        <h2>Your Windows games</h2>
+        <h2>Your games</h2>
       </div>
       <label id="search-field" class="search">Find a game<input id="search" type="search" placeholder="Search by name"></label>
       <p id="library-status" role="status">Loading your library...</p>
@@ -276,6 +285,63 @@
         <pre id="log" tabindex="0" aria-label="Setup and game output"></pre>
         <button id="retry-refresh" class="secondary" type="button">Refresh status</button>
       </details>
+    </div>
+    <div id="boom" hidden>
+      <div class="section-heading">
+        <div><p class="eyebrow">Boomrunner</p><h2 id="boom-title" tabindex="-1">Add Doom, Quake or Duke Nukem 3D</h2></div>
+        <div class="actions"><button id="boom-back" class="secondary" type="button">Back to library</button></div>
+      </div>
+      <section id="boom-add">
+        <p class="muted">Boomrunner copies only the game's data files (WADs, paks or the GRP) and plays them with an
+          engine already on this computer, such as UZDoom, Ironwail or EDuke32. Nothing from the installer is run,
+          and everything else is thrown away. Supports Doom, Doom II, Final Doom, Quake and its mission packs,
+          Quake II, Quake III Arena and Duke Nukem 3D.</p>
+        <div class="field">
+          <label for="boom-source">Installer, disc image, game folder or data file</label>
+          <div class="path-row">
+            <input id="boom-source" autocomplete="off" spellcheck="false"
+              placeholder="For example a GOG setup_...exe, a Steam game folder or DOOM2.WAD">
+            <button type="button" class="secondary" data-browse="boomSource" aria-label="Browse for the game">Browse...</button>
+          </div>
+        </div>
+        <div class="actions"><button id="boom-scan" type="button" disabled>Look for game files</button></div>
+        <p id="boom-scan-status" class="field-status" role="status"></p>
+      </section>
+      <section id="boom-found" hidden>
+        <h3>Choose what to add</h3>
+        <div id="boom-families"></div>
+        <label id="boom-replace-field" class="check" hidden><input id="boom-replace" type="checkbox">
+          Replace my existing files that differ (otherwise yours are kept)</label>
+        <fieldset class="option-group">
+          <legend>Shortcuts</legend>
+          <label class="check"><input id="boom-menu" type="checkbox" checked> Application menu</label>
+          <label class="check"><input id="boom-desktop" type="checkbox"> Desktop</label>
+        </fieldset>
+        <div class="actions">
+          <button id="boom-add-games" type="button" disabled>Add to library</button>
+          <button id="boom-cancel" class="secondary" type="button">Cancel</button>
+        </div>
+      </section>
+      <section id="boom-game" hidden>
+        <p id="boom-game-status" role="status"></p>
+        <div class="actions"><button id="boom-play" type="button">Play</button></div>
+        <label>Play with<select id="boom-engine"></select></label>
+        <p class="muted">Game files: <span id="boom-game-folder"></span></p>
+        <fieldset class="option-group">
+          <legend>Shortcuts</legend>
+          <label class="check"><input id="boom-game-menu" type="checkbox"> Application menu</label>
+          <label class="check"><input id="boom-game-desktop" type="checkbox"> Desktop</label>
+        </fieldset>
+        <div class="actions"><button id="boom-remove" class="secondary danger" type="button">Remove from library...</button></div>
+        <div id="boom-remove-confirm" class="remove-confirm" role="group" aria-labelledby="boom-remove-title" hidden>
+          <h3 id="boom-remove-title">Remove this game?</h3>
+          <p id="boom-remove-text"></p>
+          <div class="actions">
+            <button id="boom-remove-yes" class="danger" type="button">Remove from library</button>
+            <button id="boom-remove-no" class="secondary" type="button">Cancel</button>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
   <dialog id="picker" aria-labelledby="picker-title" aria-describedby="picker-filter">

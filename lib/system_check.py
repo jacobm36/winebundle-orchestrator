@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import batocera
+import boomrunner
 import graphics
 import local_setup
 
@@ -46,6 +47,12 @@ WINETRICKS_INSTALL = {
     "fedora": ["sudo dnf install winetricks"],
     "arch": ["sudo pacman -S winetricks"],
     "suse": ["sudo zypper install winetricks"],
+}
+INNOEXTRACT_INSTALL = {
+    "debian": ["sudo apt install innoextract"],
+    "fedora": ["sudo dnf install innoextract"],
+    "arch": ["sudo pacman -S innoextract"],
+    "suse": ["sudo zypper install innoextract"],
 }
 WEBKIT_INSTALL = {
     "debian": ["sudo apt install python3-gi gir1.2-webkit-6.0"],
@@ -328,6 +335,22 @@ def check_winetricks(family):
                 remedy=fix("Install winetricks.", WINETRICKS_INSTALL.get(family)))
 
 
+def check_boomrunner(family):
+    title = f"{boomrunner.PRODUCT}: Doom, Quake and Duke 3D (optional)"
+    found = boomrunner.engines(boomrunner.default_folders())
+    names = [f"{boomrunner.FAMILIES[key]['name']}: "
+             f"{', '.join(dict.fromkeys(engine['name'] for engine in engines))}"
+             for key, engines in found.items() if engines]
+    engines = ("Engines found - " + "; ".join(names) + ".") if names else \
+        "No engines found. Install one, such as UZDoom, Ironwail, Yamagi Quake II, ioquake3 or EDuke32."
+    if boomrunner.tools()["innoextract"]:
+        return item("boomrunner", title, "ok", f"innoextract is installed for GOG installers. {engines}")
+    return item("boomrunner", title, "optional",
+                f"innoextract isn't installed, so GOG installers can't be unpacked. Game folders, "
+                f"discs and data files still work. {engines}",
+                remedy=fix("Install innoextract.", INNOEXTRACT_INSTALL.get(family)))
+
+
 def check_app_window(root, family, has_gi=None):
     title = "App window (optional)"
     if has_gi is None:
@@ -382,6 +405,7 @@ def run(games_root=None, root=Path("/")):
             check_disk(games_root or Path.home() / ".local/share/winebundle/local"),
             check_shortcuts(),
             check_winetricks(family),
+            check_boomrunner(family),
             check_app_window(root, family),
         ]
     errors = sum(check["status"] == "error" for check in checks)

@@ -88,6 +88,10 @@ and are shared with the web GUI.
 
 ## Game library and guided local setup
 
+The library also holds Doom, Quake, Quake II, Quake III Arena and Duke Nukem 3D games added
+with Boomrunner, which keeps just their game data and plays it with your own engine. See the
+[Boomrunner guide](BOOMRUNNER.md).
+
 For a worked desktop installation example, see the
 [local setup tutorial](../LOCAL-SETUP-TUTORIAL.md).
 

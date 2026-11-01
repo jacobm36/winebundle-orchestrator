@@ -20,13 +20,15 @@ from winebundle_config import ConfigError
 
 # New setups use readable names; older setups use 32-character hex IDs, which also match.
 GAME_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-PICKER_KINDS = ("installer", "exe", "runner", "folder")
+PICKER_KINDS = ("installer", "exe", "runner", "folder", "boom")
 MAX_BROWSE_ENTRIES = 5000
 BROWSE_KINDS = {
     "installer": (".exe", ".msi"),
     "exe": (".exe",),
     "runner": None,
     "folder": (),
+    # Boomrunner sources: installers, disc images, archives and game data files.
+    "boom": (".exe", ".iso", ".zip", ".7z", ".rar", ".cab", ".wad", ".pak", ".pk3", ".grp"),
 }
 
 

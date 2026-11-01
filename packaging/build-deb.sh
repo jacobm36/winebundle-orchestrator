@@ -57,7 +57,7 @@ Architecture: all
 Maintainer: jacobm36 <11908255+jacobm36@users.noreply.github.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$PACKAGE" | cut -f1)
 Depends: python3 (>= 3.10), python3-gi, gir1.2-webkit-6.0 | gir1.2-webkit2-4.1
-Recommends: wine, winetricks
+Recommends: wine, winetricks, innoextract, 7zip | p7zip-full
 Section: games
 Priority: optional
 Homepage: https://github.com/jacobm36/winebundle-orchestrator
@@ -68,6 +68,10 @@ Description: install and play Windows games with Wine
  .
  Its System check explains anything else this computer needs, such as
  Wine's 32-bit support or Vulkan drivers.
+ .
+ Boomrunner, included, keeps just the game data from Doom, Quake, Quake II,
+ Quake III Arena and Duke Nukem 3D releases and plays it with an engine
+ that's already installed.
 CONTROL
 
 DEB="$OUTPUT/winebundle_${VERSION}_all.deb"

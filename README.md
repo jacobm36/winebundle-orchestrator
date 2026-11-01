@@ -66,6 +66,27 @@ Open **Winebundle** from your application menu.
 check and every step of setting up a game. There's also a
 [walkthrough with a real game](LOCAL-SETUP-TUTORIAL.md).
 
+### Boomrunner: Doom, Quake and Duke Nukem 3D
+
+Boomrunner is built in. Give it a GOG installer, a disc image, a Steam folder or loose
+WADs and paks. It keeps only the game data, puts it in your game folders and adds each game
+and mission pack to your library, ready to play with the engine you already use: UZDoom,
+GZDoom, Ironwail, vkQuake, Yamagi Quake II, ioquake3 or EDuke32. Nothing from the installer
+is run, and your existing files and mods are never overwritten.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/boomrunner-add.png" alt="Boomrunner found Doom II and Quake, with game folders and engines filled in"></td>
+    <td width="50%"><img src="docs/images/boomrunner-library.png" alt="Boomrunner games in the library, ready to play"></td>
+  </tr>
+  <tr>
+    <td align="center">See what was found, where it goes and how it plays.</td>
+    <td align="center">Classic games join your library with shortcuts.</td>
+  </tr>
+</table>
+
+**[Read the Boomrunner guide →](docs/BOOMRUNNER.md)**
+
 ## Winebundle for Batocera
 
 For [Batocera](https://batocera.org) 43 on x86 PCs. Install games right on the Batocera

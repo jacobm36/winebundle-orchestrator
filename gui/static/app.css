@@ -312,3 +312,11 @@ pre {
 .drop-zone strong { color: var(--accent); font-size: 1.5rem; }
 .drop-zone span { color: var(--muted); }
 .drop-zone[hidden] { display: none; }
+
+/* Boomrunner */
+.game-badge { margin: -.5rem 0 .5rem; font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #888); }
+.boom-family { margin-bottom: 1.25rem; }
+.boom-family .field { margin: .75rem 0; }
+.boom-files { margin: .5rem 0 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+#boom-game > label, .boom-family > label:not(.check) { display: grid; gap: .35rem; max-width: 24rem; margin: .75rem 0; }
+#boom-game-status.error { color: var(--danger); }

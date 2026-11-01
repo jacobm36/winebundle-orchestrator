@@ -6,6 +6,7 @@ let pending = false, timer = null, revision = 0, connected = false;
 let librarySignature = "", defaults = {runner: "", places: []};
 let runnerTimer = null, runnerRevision = 0, runnerProblem = "", system = null, systemLoading = false;
 let sourceTimer = null, sourceRevision = 0, sourceWarning = null, suggestedName = "";
+let boomGames = [], boomAvailable = false;
 let preferences = {systemChecked: false, discreteGpu: true, pickerFolders: {}};
 const picker = {options: null, path: "", selected: "", revision: 0};
 
@@ -71,7 +72,7 @@ function error(exc) {
 function busy() { return setups.some(setup => setup.status === "running"); }
 function showView(name) {
   el("remove-confirm").hidden = true;
-  for (const view of ["welcome", "library", "workspace", "system"]) el(view).hidden = view !== name;
+  for (const view of ["welcome", "library", "workspace", "system", "boom"]) el(view).hidden = view !== name;
   const section = name === "system" ? "system-open" : name === "welcome" ? "" : "home";
   for (const id of ["home", "system-open"]) {
     if (id === section) el(id).setAttribute("aria-current", "page");
@@ -178,7 +179,9 @@ function renderWelcomeCheck(failure = "") {
     .filter(check => check.status === "error" || check.status === "warning").map(systemCard));
 }
 function renderWelcomeActions() {
-  el("library-welcome").hidden = !connected || setups.length > 0;
+  el("library-welcome").hidden = !connected || setups.length + boomGames.length > 0;
+  el("welcome-boom").hidden = !boomAvailable;
+  el("welcome-boom").disabled = pending || !connected;
   const blocked = Boolean(system && !system.ready);
   for (const id of ["welcome-installer", "welcome-existing"]) {
     el(id).disabled = pending || !connected || busy() || systemLoading || blocked;
@@ -267,23 +270,31 @@ function showStep(value, focus = false) {
 function library() {
   renderWelcomeActions();
   const query = el("search").value.trim().toLocaleLowerCase();
-  const signature = JSON.stringify([setups, query, pending, connected]);
+  const signature = JSON.stringify([setups, boomGames, query, pending, connected]);
   if (signature === librarySignature) return;
   librarySignature = signature;
   const focused = el("games").contains(document.activeElement) ?
     document.activeElement.dataset.libraryAction : "";
-  const visible = setups.filter(setup => setup.name.toLocaleLowerCase().includes(query))
+  const total = setups.length + boomGames.length;
+  const visible = setups.concat(boomGames.map(game => ({...game, boom: true})))
+    .filter(setup => setup.name.toLocaleLowerCase().includes(query))
     .sort((a, b) => a.name.localeCompare(b.name));
   el("games").replaceChildren();
   el("library-status").textContent = !connected ? "Can't reach Winebundle. Reload the page, or open Winebundle again." :
-    !setups.length ? "No games yet. Choose an option above to add your first one." :
+    !total ? "No games yet. Choose an option above to add your first one." :
     !visible.length ? "No games match your search." :
-    `${setups.length} game${setups.length === 1 ? "" : "s"}${busy() ? " - a game or installer is running" : ""}`;
-  el("search-field").hidden = !setups.length;
+    `${total} game${total === 1 ? "" : "s"}${busy() ? " - a game or installer is running" : ""}`;
+  el("search-field").hidden = !total;
   for (const id of ["add-installer", "add-existing"]) el(id).disabled = pending || !connected || busy();
+  el("add-boom").hidden = !boomAvailable;
+  el("add-boom").disabled = pending || !connected;
   el("add-status").textContent = connected && busy() ?
     "Another game is installing or running. You can add a game when it finishes." : "";
   for (const setup of visible) {
+    if (setup.boom) {
+      el("games").append(boomCard(setup));
+      continue;
+    }
     const card = document.createElement("article");
     card.className = "game-card";
     const title = document.createElement("h3");
@@ -328,6 +339,38 @@ function library() {
       .find(button => button.dataset.libraryAction === focused && !button.disabled);
     if (replacement) replacement.focus({preventScroll: true});
   }
+}
+function boomCard(game) {
+  const card = document.createElement("article");
+  card.className = "game-card";
+  const title = document.createElement("h3");
+  title.textContent = game.name;
+  const status = document.createElement("p");
+  status.className = game.missing.length ? "game-status error" : "game-status";
+  status.textContent = boomStatusText(game);
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  const play = document.createElement("button");
+  play.type = "button";
+  play.dataset.libraryAction = `boom-play-${game.id}`;
+  play.textContent = "Play";
+  play.setAttribute("aria-label", `Play ${game.name}`);
+  play.disabled = pending || !connected || Boolean(game.missing.length);
+  play.addEventListener("click", () => playBoom(game.id));
+  const open = document.createElement("button");
+  open.type = "button";
+  open.dataset.libraryAction = `boom-open-${game.id}`;
+  open.className = "secondary";
+  open.textContent = "Details";
+  open.setAttribute("aria-label", `Details: ${game.name}`);
+  open.disabled = pending || !connected;
+  open.addEventListener("click", () => openBoomGame(game.id));
+  actions.append(play, open);
+  const badge = document.createElement("p");
+  badge.className = "game-badge";
+  badge.textContent = "Boomrunner";
+  card.append(title, badge, status, actions);
+  return card;
 }
 function render() {
   library();
@@ -471,11 +514,13 @@ async function refresh(fill = false, completedAction = "") {
   clearTimeout(timer);
   const version = ++revision, id = current;
   try {
-    const saved = await api("/api/local");
+    const [saved, retro] = await Promise.all([api("/api/local"), api("/api/boom")]);
     const next = id ? await api(`/api/local/${id}`) : null;
     if (version !== revision) return;
     const previous = state;
     setups = saved;
+    boomGames = retro.games;
+    boomAvailable = retro.available;
     state = next;
     if (!connected && el("result").classList.contains("error")) {
       message("Connection restored. Status is up to date.");
@@ -747,7 +792,7 @@ async function loadPicker(paths) {
 function showFolder(data) {
   const folderMode = picker.options.kind === "folder";
   picker.path = data.path;
-  picker.selected = folderMode ? data.path : "";
+  picker.selected = folderMode || picker.options.either ? data.path : "";
   el("picker-path").value = pickerDisplay(data.path);
   el("picker-up").disabled = !data.parent;
   el("picker-up").dataset.path = data.parent;
@@ -789,7 +834,7 @@ function updatePickerSelection() {
   const folderMode = picker.options.kind === "folder";
   el("picker-choose").disabled = !picker.selected;
   el("picker-selection").textContent = picker.selected ?
-    `${folderMode ? "Folder" : "Selected"}: ${pickerDisplay(picker.selected)}` :
+    `${folderMode || picker.selected === picker.path ? "Folder" : "Selected"}: ${pickerDisplay(picker.selected)}` :
     "Select a file, or open a folder.";
 }
 function openPicker(field) {
@@ -821,7 +866,8 @@ function openPicker(field) {
 function choosePicked() {
   const options = picker.options;
   if (!picker.selected) return;
-  remember(options.kind, options.kind === "folder" ? picker.selected : parentOf(picker.selected));
+  remember(options.kind, options.kind === "folder" || picker.selected === picker.path ?
+    picker.selected : parentOf(picker.selected));
   options.input.value = options.input === el("entrypoint") ? toWindows(picker.selected) : picker.selected;
   el("picker").close();
   options.input.dispatchEvent(new Event("input", {bubbles: true}));
@@ -1097,7 +1143,7 @@ document.addEventListener("drop", event => {
     if (firstRun) savePreferences({systemChecked: true});
     // New users get the guide until their first game is added; others see what's missing.
     if (!current && el("workspace").hidden) {
-      if (firstRun || !setups.length) showView("welcome");
+      if (firstRun || !setups.length && !boomGames.length) showView("welcome");
       else if (system && !system.ready) showView("system");
     }
   } catch (exc) {
