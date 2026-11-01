@@ -1,6 +1,7 @@
 "use strict";
-// Boomrunner: copies just the data files of Doom, Quake, Quake II/III and Duke Nukem 3D and
-// plays them with an engine that is already installed. Shares helpers with local.js.
+// Boomrunner: copies just the data files of Doom, Quake, Quake II/III and Duke Nukem 3D and,
+// if the user wants, adds them to the library to play with an engine that is already
+// installed. Shares helpers with local.js.
 const BOOM_ENGINES = {
   doom: "UZDoom or GZDoom", quake: "Ironwail, vkQuake or QuakeSpasm",
   quake2: "Yamagi Quake II", quake3: "ioquake3 or Quake3e", duke3d: "EDuke32"
@@ -26,10 +27,11 @@ function boomRender() {
   el("boom-back").disabled = scanning;
   const ready = boom.scan && boomChoices();
   el("boom-add-games").disabled = scanning || !ready || !ready.titles.length ||
-    ready.titles.some(id => {
-      const title = boom.scan.titles.find(item => item.id === id);
-      return title.missing.length || !ready.engines[title.family];
-    });
+    ready.titles.some(id => boom.scan.titles.find(item => item.id === id).missing.length);
+  const playing = Boolean(ready && ready.titles.some(id =>
+    ready.engines[boom.scan.titles.find(item => item.id === id).family]));
+  el("boom-add-games").textContent = playing ? "Copy files and add to library" : "Copy files";
+  el("boom-shortcuts").hidden = !playing;
   el("boom-cancel").disabled = scanning;
 }
 
@@ -67,7 +69,7 @@ async function boomScan() {
   try {
     boom.scan = await api("/api/boom/scan", {source});
     const count = boom.scan.titles.length;
-    boomStatus(`Found ${count} game${count === 1 ? "" : "s"}. Check the choices below, then add them.`);
+    boomStatus(`Found ${count} game${count === 1 ? "" : "s"}. Check the choices below, then copy the files.`);
     showFound();
   } catch (exc) {
     boomStatus(exc.message, true);
@@ -84,7 +86,8 @@ function boomChoices() {
     folders[input.dataset.familyFolder] = input.value.trim();
   });
   el("boom-families").querySelectorAll("[data-family-engine]").forEach(select => {
-    if (select.value) engines[select.dataset.familyEngine] = select.value;
+    const play = el("boom-families").querySelector(`[data-family-play="${select.dataset.familyEngine}"]`);
+    if (select.value && play.checked) engines[select.dataset.familyEngine] = select.value;
   });
   const titles = Array.from(el("boom-families").querySelectorAll("[data-title]:checked"))
     .map(box => box.dataset.title);
@@ -151,20 +154,35 @@ function showFound(previous = null) {
     row.append(input, browse);
     field.append(caption, row, help);
     group.append(field);
+    const play = document.createElement("label");
+    play.className = "check";
+    const playBox = document.createElement("input");
+    playBox.type = "checkbox";
+    playBox.dataset.familyPlay = family.id;
+    playBox.disabled = !family.engines.length;
+    playBox.checked = family.engines.length > 0 &&
+      (previous ? Boolean(previous.engines[family.id]) : true);
+    playBox.addEventListener("change", boomRender);
+    play.append(playBox, " Add to my library to play");
+    group.append(play);
     if (family.engines.length) {
       const engine = document.createElement("label");
+      engine.className = "boom-engine-choice";
       engine.textContent = "Play with";
       const select = document.createElement("select");
       select.dataset.familyEngine = family.id;
       for (const option of family.engines) select.add(new Option(option.name, option.id));
       if (previous && previous.engines[family.id]) select.value = previous.engines[family.id];
       select.addEventListener("change", boomRender);
+      playBox.addEventListener("change", () => { select.disabled = !playBox.checked; });
+      select.disabled = !playBox.checked;
       engine.append(select);
       group.append(engine);
     } else {
       const none = document.createElement("p");
-      none.className = "field-status error";
-      none.textContent = `No ${family.name} engine was found. Install ${BOOM_ENGINES[family.id]}, then select Look for game files again.`;
+      none.className = "field-status";
+      none.textContent = `No ${family.name} engine was found, so the files will only be copied. ` +
+        `To play them later, install ${BOOM_ENGINES[family.id]}, then add the game folder here again.`;
       group.append(none);
     }
     const files = document.createElement("details");
@@ -222,14 +240,20 @@ async function boomAdd() {
     const result = await api("/api/boom/add", {
       scan: boom.scan.scan, ...choices, replace: el("boom-replace").checked,
       menu: el("boom-menu").checked, desktop: el("boom-desktop").checked});
+    const name = id => el("boom-families").querySelector(`[data-title="${id}"]`).parentElement.textContent.trim();
+    const listed = choices.titles.filter(id => choices.engines[boom.scan.titles.find(item => item.id === id).family]);
+    const copiedOnly = choices.titles.filter(id => !listed.includes(id));
+    const files = result.copied.length ?
+      `Copied ${result.copied.length} file${result.copied.length === 1 ? "" : "s"} to ${Object.values(result.folders).join(" and ")}.` :
+      `The files were already in ${Object.values(result.folders).join(" and ")}.`;
+    const kept = result.kept.length ?
+      ` Kept your own ${result.kept.length === 1 ? "copy" : "copies"} of ${result.kept.map(path => path.split("/").pop()).join(", ")}.` : "";
+    const parts = [files + kept];
+    if (listed.length) parts.push(`Added ${listed.map(name).join(", ")} to your library.`);
+    if (copiedOnly.length && listed.length) parts.push(`${copiedOnly.map(name).join(", ")}: files only.`);
     boom.scan = null;
-    const names = choices.titles.map(id =>
-      el("boom-families").querySelector(`[data-title="${id}"]`).parentElement.textContent.trim());
     home();
-    message(`Added ${names.join(", ")}. ${result.copied.length ?
-      `Copied ${result.copied.length} file${result.copied.length === 1 ? "" : "s"}.` :
-      "The files were already in place."}${result.kept.length ?
-      ` Kept your own ${result.kept.length === 1 ? "copy" : "copies"} of ${result.kept.map(path => path.split("/").pop()).join(", ")}.` : ""}`);
+    message(parts.join(" "));
   } catch (exc) {
     boomStatus(exc.message, true);
   } finally {

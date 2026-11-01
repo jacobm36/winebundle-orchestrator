@@ -2,7 +2,8 @@
 
 Recognises Doom, Quake, Quake II, Quake III Arena and Duke Nukem 3D data files in GOG
 installers, disc images, Steam folders or loose files, copies them into the user's game
-folders and makes library entries that launch them with an engine the user already has.
+folders and, if the user wants, makes library entries that launch them with an engine the
+user already has.
 Nothing from the original release is run.
 """
 
@@ -764,10 +765,11 @@ class Boomrunner:
 
     # -- adding games
     def add(self, scan_id, choices):
-        """Copy the chosen games' files and add them to the library.
+        """Copy the chosen games' files, and add those with an engine to the library.
 
         choices: {"folders": {family: path}, "engines": {family: engine id},
                   "titles": [title ids], "replace": bool, "menu": bool, "desktop": bool}
+        A family without an engine only has its files copied.
         """
         if not isinstance(choices, dict):
             raise ConfigError("choices must be an object")
@@ -780,6 +782,8 @@ class Boomrunner:
         chosen_engines = choices.get("engines") or {}
         replace, menu, desktop = (choices.get(key, default) for key, default in
                                   (("replace", False), ("menu", True), ("desktop", False)))
+        if not isinstance(chosen_engines, dict):
+            raise ConfigError("engines must be an object")
         if not isinstance(wanted, list) or not wanted or any(item not in TITLE_BY_ID for item in wanted):
             raise ConfigError("choose at least one game to add")
         if not all(isinstance(value, bool) for value in (replace, menu, desktop)):
@@ -796,6 +800,8 @@ class Boomrunner:
             if missing:
                 raise ConfigError(f"{title['name']} also needs {', '.join(missing)}")
             engine = chosen_engines.get(title["family"])
+            if engine is None:
+                continue
             if not isinstance(engine, str):
                 raise ConfigError(f"choose an engine for {FAMILIES[title['family']]['name']}")
             engine_command(engine, title_id, folders[title["family"]])
@@ -824,6 +830,8 @@ class Boomrunner:
         with self.lock:
             for title_id in wanted:
                 title = TITLE_BY_ID[title_id]
+                if chosen_engines.get(title["family"]) is None:
+                    continue
                 root = folders[title["family"]]
                 game_id = self._find(title_id, root) or self._new_id(title_id)
                 directory = self._directory(game_id)
@@ -843,7 +851,8 @@ class Boomrunner:
                 self._write(game_id, config)
                 added.append(game_id)
         self.discard(scan_id)
-        return {"games": added, "copied": copied, "kept": kept}
+        return {"games": added, "copied": copied, "kept": kept,
+                "folders": {family: folders[family] for family in sorted(families)}}
 
     def _find(self, title_id, root):
         for game in self.list():

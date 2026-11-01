@@ -59,7 +59,7 @@
             </button>
             <button id="welcome-boom" class="welcome-choice" type="button" hidden>
               <strong>Doom, Quake or Duke Nukem 3D</strong>
-              <span>Boomrunner keeps just the game files and plays them with your own engine.</span>
+              <span>Boomrunner keeps just the game files from an installer, disc or Steam folder.</span>
             </button>
           </div>
           <p id="welcome-add-status" class="field-status error" role="status"></p>
@@ -292,10 +292,11 @@
         <div class="actions"><button id="boom-back" class="secondary" type="button">Back to library</button></div>
       </div>
       <section id="boom-add">
-        <p class="muted">Boomrunner copies only the game's data files (WADs, paks or the GRP) and plays them with an
-          engine already on this computer, such as UZDoom, Ironwail or EDuke32. Nothing from the installer is run,
-          and everything else is thrown away. Supports Doom, Doom II, Final Doom, Quake and its mission packs,
-          Quake II, Quake III Arena and Duke Nukem 3D.</p>
+        <p class="muted">Boomrunner pulls just the game's data files (WADs, paks or the GRP) out of an installer,
+          disc or game folder, puts them in your game folders and throws everything else away. Nothing from the
+          installer is run. If you like, it also adds the games to your library to play with an engine already on
+          this computer, such as UZDoom, Ironwail or EDuke32. Supports Doom, Doom II, Final Doom, Quake and its
+          mission packs, Quake II, Quake III Arena and Duke Nukem 3D.</p>
         <div class="field">
           <label for="boom-source">Installer, disc image, game folder or data file</label>
           <div class="path-row">
@@ -308,17 +309,17 @@
         <p id="boom-scan-status" class="field-status" role="status"></p>
       </section>
       <section id="boom-found" hidden>
-        <h3>Choose what to add</h3>
+        <h3>Choose what to keep</h3>
         <div id="boom-families"></div>
         <label id="boom-replace-field" class="check" hidden><input id="boom-replace" type="checkbox">
           Replace my existing files that differ (otherwise yours are kept)</label>
-        <fieldset class="option-group">
+        <fieldset id="boom-shortcuts" class="option-group">
           <legend>Shortcuts</legend>
           <label class="check"><input id="boom-menu" type="checkbox" checked> Application menu</label>
           <label class="check"><input id="boom-desktop" type="checkbox"> Desktop</label>
         </fieldset>
         <div class="actions">
-          <button id="boom-add-games" type="button" disabled>Add to library</button>
+          <button id="boom-add-games" type="button" disabled>Copy files</button>
           <button id="boom-cancel" class="secondary" type="button">Cancel</button>
         </div>
       </section>

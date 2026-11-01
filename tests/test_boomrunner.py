@@ -181,6 +181,17 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue((self.home / "Games/Doom/DOOM2.WAD").is_file())
         self.assertEqual([game["id"] for game in self.library.list()], ["boom-doom2-nerve"])
 
+    def test_files_can_be_copied_without_adding_to_the_library(self):
+        wad(self.source / "DOOM2.WAD")
+        result = self.library.scan(str(self.source))
+        added = self.library.add(result["scan"], {"titles": ["doom2"], "engines": {},
+                                                   "menu": True, "desktop": True})
+        self.assertEqual(added["games"], [])
+        self.assertEqual(added["folders"], {"doom": str(self.home / "Games/Doom")})
+        self.assertTrue((self.home / "Games/Doom/DOOM2.WAD").is_file())
+        self.assertEqual(self.library.list(), [])
+        self.assertEqual(list((Path(self.temp.name) / "Desktop").glob("*")), [])
+
     def test_never_overwrites_different_files_unless_asked(self):
         target = wad(self.home / "Games/Doom/doom2.wad", size=10)
         wad(self.source / "DOOM2.WAD", size=20)

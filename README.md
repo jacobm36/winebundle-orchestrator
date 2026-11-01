@@ -69,10 +69,11 @@ check and every step of setting up a game. There's also a
 ### Boomrunner: Doom, Quake and Duke Nukem 3D
 
 Boomrunner is built in. Give it a GOG installer, a disc image, a Steam folder or loose
-WADs and paks. It keeps only the game data, puts it in your game folders and adds each game
-and mission pack to your library, ready to play with the engine you already use: UZDoom,
-GZDoom, Ironwail, vkQuake, Yamagi Quake II, ioquake3 or EDuke32. Nothing from the installer
-is run, and your existing files and mods are never overwritten.
+WADs and paks. It keeps only the game data and puts it in your game folders, ready for any
+source port. Nothing from the installer is run, and your existing files and mods are never
+overwritten. If you like, it also adds each game and mission pack to your library, to play
+with an engine you already have: UZDoom, GZDoom, Ironwail, vkQuake, Yamagi Quake II,
+ioquake3 or EDuke32.
 
 <table>
   <tr>

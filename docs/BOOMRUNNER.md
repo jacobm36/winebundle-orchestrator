@@ -3,8 +3,11 @@
 Boomrunner is part of Winebundle. It takes a classic id Software or 3D Realms release (a
 GOG installer, a disc image, a Steam folder or the loose data files) and keeps only the game
 data: the Doom WADs, the Quake paks or Duke Nukem 3D's GRP. Everything else is thrown away.
-It then adds each game to your library, with menu and desktop shortcuts, and plays it with
-an engine that's already on your computer.
+The files go into your game folders, ready for whatever engine or source port you use.
+
+If you like, Boomrunner also adds each game to your library, with menu and desktop
+shortcuts, to play with an engine that's already on your computer. That part is optional,
+and you don't need an engine to use Boomrunner.
 
 Nothing from the original release is run, and Boomrunner doesn't use Wine.
 
@@ -36,19 +39,22 @@ Nothing from the original release is run, and Boomrunner doesn't use Wine.
 3. Select **Look for game files**. Installers are unpacked into a temporary folder first,
    which can take a few minutes for a large one.
 4. Check what Boomrunner found:
-   - **Games**: each game and mission pack becomes its own library entry. Untick any you
-     don't want.
+   - **Games**: the games and mission packs found. Untick any you don't want.
    - **Game folder**: where the files go. Boomrunner suggests a folder that already holds
      that game, such as `~/Games/Quake`, or `~/Games/<game>` if there isn't one.
-   - **Play with**: the engine to use, from the ones installed.
+   - **Add to my library to play**: ticked when an engine for that game is installed.
+     Each game and mission pack then gets its own library entry, and **Play with** chooses
+     the engine. Untick it to just copy the files. If no engine is installed, the files are
+     only copied.
    - The file list shows what will be copied, and what's already there.
-5. Select **Add to library**. Only the data files are copied, and the temporary folder is
-   deleted.
+5. Select **Copy files** (or **Copy files and add to library**). Only the data files are
+   copied, and the temporary folder is deleted.
 
 Boomrunner never overwrites a file you already have. If your copy differs, it's kept,
 unless you tick **Replace my existing files that differ**. Files that are already identical
 aren't copied again, so you can also point Boomrunner at a game folder you set up yourself
-to just add it to the library.
+to just add it to the library. That's also how to add games to the library later, after
+installing an engine.
 
 Mission packs need their base game. If Quake isn't in the game folder yet, add it from the
 same source first, or choose a game folder that has it.
@@ -65,8 +71,8 @@ Delete them yourself from the game folder if you don't need them.
 
 ## What you need
 
-- **An engine** for each game you add. Boomrunner doesn't install engines. Flatpak engines
-  are given access to the game folder automatically.
+- **An engine**, only if you want to play from the library. Boomrunner doesn't install
+  engines. Flatpak engines are given access to the game folder automatically.
 - **innoextract** for GOG installers and **7-Zip** for disc images and archives. The
   Winebundle package installs both by default; from a checkout, run
   `sudo apt install innoextract 7zip`. The **System check** page shows whether

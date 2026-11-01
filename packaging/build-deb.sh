@@ -70,8 +70,8 @@ Description: install and play Windows games with Wine
  Wine's 32-bit support or Vulkan drivers.
  .
  Boomrunner, included, keeps just the game data from Doom, Quake, Quake II,
- Quake III Arena and Duke Nukem 3D releases and plays it with an engine
- that's already installed.
+ Quake III Arena and Duke Nukem 3D releases and can add the games to the
+ library, to play with an engine that's already installed.
 CONTROL
 
 DEB="$OUTPUT/winebundle_${VERSION}_all.deb"
