@@ -1,6 +1,8 @@
 # Boomrunner: Doom, Quake and Duke Nukem 3D
 
-Boomrunner is part of Winebundle. It takes a classic id Software or 3D Realms release (a
+Boomrunner is available as a standalone Linux desktop app, with its own red theme,
+application-menu entry and library. Its import tools are also included in Winebundle.
+It takes a classic id Software or 3D Realms release (a
 GOG installer, a disc image, a Steam folder or the loose data files) and keeps only the game
 data: the Doom WADs, the Quake paks or Duke Nukem 3D's GRP. Everything else is thrown away.
 The files go into your game folders, ready for whatever engine or source port you use.
@@ -10,6 +12,40 @@ shortcuts, to play with an engine that's already on your computer. That part is 
 and you don't need an engine to use Boomrunner.
 
 Nothing from the original release is run, and Boomrunner doesn't use Wine.
+
+## Installing the standalone app (Ubuntu / Debian)
+
+From this checkout, build the separate package:
+
+```sh
+make boomrunner-deb
+sudo apt install ./dist/boomrunner_*_all.deb
+```
+
+Open **Boomrunner** from the application menu, or run `boomrunner`.
+Winebundle does not need to be installed. The package does not request Wine or
+winetricks; it recommends innoextract and 7-Zip for unpacking releases.
+Engines and commercial game data are not included.
+
+To try it directly from a checkout, run `bin/boomrunner`. Use
+`bin/boomrunner --install-menu-entry` to add that checkout to your application menu
+(`--remove-menu-entry` removes it). `--browser` uses a browser instead of a native window,
+and `--quit` closes an existing Boomrunner window without closing Winebundle.
+If you later install the package, first remove the checkout's menu entry so it does not
+take precedence over the packaged one.
+
+### Existing Winebundle games
+
+The standalone library and preferences are separate, under
+`$XDG_DATA_HOME/boomrunner` (normally `~/.local/share/boomrunner`).
+Winebundle's existing library, launchers and game files are left untouched.
+
+To add an existing classic game, choose its game folder in Boomrunner and scan it.
+Keep the destination set to that same game folder. Identical files are not recopied;
+choose an engine and add it to the library. Standalone shortcuts have different filenames,
+so they do not overwrite Winebundle's shortcuts. Both entries can coexist; remove the
+old entry from Winebundle if you no longer want it. Removing either library entry
+keeps your game data and saves.
 
 | Game | Data kept | Engines Boomrunner finds |
 |---|---|---|
@@ -32,7 +68,8 @@ Nothing from the original release is run, and Boomrunner doesn't use Wine.
 
 ## Adding games
 
-1. In the library, choose **Doom, Quake or Duke Nukem 3D**.
+1. In Boomrunner, choose **Add a classic game**. In Winebundle, choose
+   **Doom, Quake or Duke Nukem 3D**.
 2. Choose where the game is: a GOG `setup_*.exe`, a disc image (`.iso`), a `.zip`, a
    Steam game folder, or a data file such as `DOOM2.WAD`. In the file picker, select a
    file, or open a folder and select **Choose** to use the whole folder.

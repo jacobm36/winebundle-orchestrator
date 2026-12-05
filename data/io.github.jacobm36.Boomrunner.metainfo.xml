@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jacobm36.Boomrunner</id>
+  <name>Boomrunner</name>
+  <summary>Import and play classic Doom, Quake and Duke Nukem 3D games</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.jacobm36">
+    <name>Momentum Studios</name>
+  </developer>
+  <description>
+    <p>Extract classic game data from installers, disc images, archives and game folders.
+    Play using native source ports already on your computer. No Wine is required.
+    Supply your own game data; no commercial games are included.</p>
+  </description>
+  <launchable type="desktop-id">io.github.jacobm36.Boomrunner.desktop</launchable>
+  <url type="homepage">https://github.com/jacobm36/winebundle-orchestrator</url>
+  <provides><binary>boomrunner</binary></provides>
+  <content_rating type="oars-1.1"/>
+</component>

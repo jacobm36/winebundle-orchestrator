@@ -7,6 +7,8 @@ let librarySignature = "", defaults = {runner: "", places: []};
 let runnerTimer = null, runnerRevision = 0, runnerProblem = "", system = null, systemLoading = false;
 let sourceTimer = null, sourceRevision = 0, sourceWarning = null, suggestedName = "";
 let boomGames = [], boomAvailable = false;
+let standalone = false;
+const productName = () => document.body.classList.contains("boomrunner") ? "Boomrunner" : "Winebundle";
 let preferences = {systemChecked: false, discreteGpu: true, pickerFolders: {}};
 const picker = {options: null, path: "", selected: "", revision: 0};
 
@@ -53,7 +55,7 @@ async function connect() {
     {"X-Winebundle-Token": sessionStorage.getItem("winebundle-token") || ""};
   const response = await fetch("/api/session", {headers});
   const session = await response.json();
-  if (!response.ok && !launch) throw new Error("This page isn't connected to Winebundle. Open Winebundle again.");
+  if (!response.ok && !launch) throw new Error(`This page isn't connected to ${productName()}. Open ${productName()} again.`);
   if (!response.ok) throw new Error(session.error || `HTTP ${response.status}`);
   sessionStorage.setItem("winebundle-token", session.token);
   return session;
@@ -65,7 +67,7 @@ function message(text, failed = false) {
 }
 function error(exc) {
   const help = current ? "Check the activity log, then try again." :
-    el("workspace").hidden ? "Reload the page, or open Winebundle again." :
+    el("workspace").hidden ? `Reload the page, or open ${productName()} again.` :
     "Check the choices above and try again.";
   message(`${exc.message} ${help}`, true);
 }
@@ -81,6 +83,7 @@ function showView(name) {
 }
 const SYSTEM_LABELS = {ok: "OK", warning: "Recommended", error: "Required", optional: "Optional", skipped: "Waiting"};
 function systemSummary(result) {
+  if (standalone) return "Import classic game data without Wine. Install an engine only if you want to play.";
   const missing = result.checks.filter(check => check.status === "error").map(check => check.title);
   if (missing.length) return `${missing.join(" and ")} must be installed before you can add games.`;
   if (result.warnings) {
@@ -179,7 +182,7 @@ function renderWelcomeCheck(failure = "") {
     .filter(check => check.status === "error" || check.status === "warning").map(systemCard));
 }
 function renderWelcomeActions() {
-  el("library-welcome").hidden = !connected || setups.length + boomGames.length > 0;
+  el("library-welcome").hidden = standalone || !connected || setups.length + boomGames.length > 0;
   el("welcome-boom").hidden = !boomAvailable;
   el("welcome-boom").disabled = pending || !connected;
   const blocked = Boolean(system && !system.ready);
@@ -243,7 +246,11 @@ function statusText(setup) {
   if (setup.status === "running") {
     return setup.action === "prepare" ? "Installing / preparing" :
       setup.action === "play" ? "Playing" :
-      setup.action === "compress" ? "Compressing for Batocera" : "Testing game";
+      setup.action === "compress" ? "Compressing for Batocera" :
+      setup.action === "runtime-check" ? "Checking Visual C++ runtime" :
+      setup.action === "runtime-install" ? "Installing Windows runtimes" :
+      setup.action === "mono-check" ? "Checking .NET runtime" :
+      setup.action === "mono-install" ? "Installing Wine Mono" : "Testing game";
   }
   if (setup.status === "failed") return "Needs attention";
   if (setup.accepted && setup.prefix) {
@@ -280,7 +287,7 @@ function library() {
     .filter(setup => setup.name.toLocaleLowerCase().includes(query))
     .sort((a, b) => a.name.localeCompare(b.name));
   el("games").replaceChildren();
-  el("library-status").textContent = !connected ? "Can't reach Winebundle. Reload the page, or open Winebundle again." :
+  el("library-status").textContent = !connected ? `Can't reach ${productName()}. Reload the page, or open ${productName()} again.` :
     !total ? "No games yet. Choose an option above to add your first one." :
     !visible.length ? "No games match your search." :
     `${total} game${total === 1 ? "" : "s"}${busy() ? " - a game or installer is running" : ""}`;
@@ -380,8 +387,57 @@ function render() {
   for (const id of ["home", "back-library"]) el(id).disabled = pending;
   el("setup-title").textContent = config ? config.name : "Add a game";
   el("summary").textContent = config ? `${statusText({...config, ...state})}${state.error ? `: ${state.error}` : ""}` : "";
+  const mono = config && config.monoRecovery;
+  el("mono-recovery").hidden = !mono;
+  if (mono) {
+    const missing = mono.runtime &&
+      (mono.runtime.state === "missing" || mono.runtime.state === "unknown");
+    const installed = Boolean(mono.installed);
+    el("mono-message").textContent = missing ?
+      "This app needs a .NET runtime. Wine reports that Wine Mono is missing from this app's prefix." :
+      `Wine reports that Wine Mono is missing, but this prefix already uses ${mono.runtime.provider}. ` +
+        "Winebundle preserved that configuration; review the conflict in the activity log.";
+    el("mono-detail").textContent = installed ?
+      `Wine Mono is installed. Select Retry to launch the original operation again.` :
+      mono.canInstall ?
+        `Verified package: Wine Mono ${mono.package.version} for ${config.runnerVersion || "the selected runner"}.` :
+        mono.mappingReason || mono.runtime.reason || "Automatic installation is unavailable for this prefix.";
+    el("mono-install").hidden = !missing || installed;
+    el("mono-install").disabled = pending || !connected || busy() || !mono.canInstall;
+    el("mono-retry").hidden = !installed;
+    el("mono-retry").disabled = pending || !connected || busy();
+    el("mono-manual").hidden = !missing || installed;
+    el("mono-commands").textContent = mono.manualCommands || "";
+  }
+  el("mono-manual-panel").hidden = true;
   el("prepare").disabled = pending || !connected || busy() || !config || config.prepared;
   el("test").disabled = pending || !connected || busy() || !config || !config.prepared || !el("entrypoint").value.trim();
+  for (const id of ["runtime-check", "runtime-install"]) {
+    el(id).disabled = pending || !connected || busy() || !config || !config.prepared ||
+      Boolean(config.compressed) || !el("entrypoint").value.trim();
+  }
+  el("mono-check").disabled = pending || !connected || busy() || !config ||
+    !config.prepared || Boolean(config.compressed) || !el("entrypoint").value.trim();
+  const monoCheck = config && config.monoCheck;
+  el("mono-status").textContent = monoCheck ?
+    `${monoCheck.clrHeader ? "CLR header found" : "No CLR header found"}. ` +
+      `${monoCheck.runtime.provider || "Wine Mono was not found"}. ` +
+      (monoCheck.runtime.reason || "") : "A failed launch is only classified as missing Wine Mono when Wine explicitly says so.";
+  if (el("runtime-arch").value === "auto" && config && config.runtimeReports) {
+    const detected = Object.values(config.runtimeReports).find(report =>
+      report.entrypoint === entrypointPath() &&
+      report.architecture === report.executableArchitecture);
+    if (detected) el("runtime-arch").value = detected.architecture;
+  }
+  const runtime = config && config.runtimeReports && config.runtimeReports[el("runtime-arch").value];
+  el("runtime-status").textContent = runtime && runtime.entrypoint === entrypointPath() ?
+    `Last check for this executable: ${runtime.executableArchitecture || "unknown architecture"}. ` +
+      (runtime.ready ? `Runtime ${runtime.architecture} registered: ${runtime.version}; required DLL architecture checks passed. File versions were not checked.` :
+        `Runtime ${runtime.architecture} not verified. Missing or wrong-architecture DLLs: ${runtime.missing.join(", ") || "none"}; registered version: ${runtime.version || "not found"}.`) +
+      (runtime.d3dcompiler43 && runtime.d3dcompiler43.required ?
+        (runtime.d3dcompiler43.ready ? " DirectX shader compiler: native d3dcompiler_43.dll verified." :
+          " DirectX shader compiler is missing or uses Wine's incompatible built-in version; install the detected runtimes.") : "") :
+    "Choose a game executable and check the runtime. No changes are made until you choose Install.";
   el("save").disabled = pending || !connected || busy() || !tested() || Boolean(config && config.accepted);
   el("stop").disabled = pending || !connected || !running;
   el("operation-controls").hidden = !running;
@@ -514,7 +570,7 @@ async function refresh(fill = false, completedAction = "") {
   clearTimeout(timer);
   const version = ++revision, id = current;
   try {
-    const [saved, retro] = await Promise.all([api("/api/local"), api("/api/boom")]);
+    const [saved, retro] = await Promise.all([standalone ? Promise.resolve([]) : api("/api/local"), api("/api/boom")]);
     const next = id ? await api(`/api/local/${id}`) : null;
     if (version !== revision) return;
     const previous = state;
@@ -541,6 +597,12 @@ async function refresh(fill = false, completedAction = "") {
       } else if (state.action === "test") {
         step = 4;
         message("The game exited. If it worked, save it on the Finish step.");
+      } else if (state.action === "mono-install") {
+        message("Wine Mono is installed. Choose Retry in the recovery panel.");
+      } else if (state.action === "runtime-check" || state.action === "runtime-install" ||
+                 state.action === "mono-check") {
+        step = 3;
+        message("Runtime check finished. Review the result, then test the game separately.");
       } else {
         message("The game exited. Ready to play again.");
       }
@@ -579,6 +641,10 @@ async function perform(action, body = {}) {
       menu: body.menu, desktop: body.desktop})}.`);
     else if (action === "compress") message("Compressing. This can take several minutes for large games.");
     else if (action === "stop") message("Stopping. This can take a few seconds.");
+    else if (action === "runtime-check" || action === "runtime-install" ||
+             action === "mono-check" || action === "mono-install") {
+      message("Checking the game's runtime. Installation, if needed, can take several minutes.");
+    }
     else message(action === "prepare" ?
       "Preparing. Watch for installer windows on your desktop; finish and close them to continue." :
       "Game started. Exit normally when you're finished.");
@@ -915,6 +981,41 @@ el("candidates").addEventListener("change", () => {
   render();
 });
 for (const id of ["entrypoint", "args"]) el(id).addEventListener("input", render);
+el("runtime-arch").addEventListener("change", render);
+el("runtime-check").addEventListener("click", () => perform("runtime-check", {
+  entrypoint: entrypointPath(), architecture: el("runtime-arch").value
+}));
+el("runtime-install").addEventListener("click", () => {
+  if (confirm("Install the detected Microsoft Visual C++ and DirectX runtimes into this game's Wine prefix? " +
+      "Downloads use Microsoft sources over HTTPS and publisher signatures are not independently verified. " +
+      "Back up important saves first.")) {
+    perform("runtime-install", {entrypoint: entrypointPath(), architecture: el("runtime-arch").value});
+  }
+});
+el("mono-check").addEventListener("click", () => perform("mono-check", {
+  entrypoint: entrypointPath()
+}));
+el("mono-install").addEventListener("click", () => perform("mono-install"));
+el("mono-manual").addEventListener("click", () => {
+  el("mono-manual-panel").hidden = !el("mono-manual-panel").hidden;
+  if (!el("mono-manual-panel").hidden) {
+    el("mono-retry").hidden = false;
+    el("mono-retry").disabled = pending || !connected || busy();
+  }
+});
+el("mono-retry").addEventListener("click", () => {
+  const recovery = state && state.config && state.config.monoRecovery;
+  if (recovery) perform(recovery.action, recovery.values || {});
+});
+el("mono-cancel").addEventListener("click", async () => {
+  try {
+    await api(`/api/local/${current}/mono-cancel`, {});
+    await refresh();
+    message("Wine Mono recovery cancelled. The activity log is still available.");
+  } catch (exc) {
+    error(exc);
+  }
+});
 el("prepare").addEventListener("click", () => perform("prepare"));
 el("test").addEventListener("click", () => {
   perform("test", {entrypoint: entrypointPath(), args: lines(el("args").value)});
@@ -1026,7 +1127,7 @@ el("runner-choice").addEventListener("change", () => {
 // Shown where the window has no title bar, such as on Batocera. The app asks first if
 // an install or test is still running.
 el("quit").addEventListener("click", () => {
-  api("/api/quit", {}).catch(exc => message(`Couldn't close Winebundle: ${exc.message}`, true));
+  api("/api/quit", {}).catch(exc => message(`Couldn't close ${productName()}: ${exc.message}`, true));
 });
 el("remove-open").addEventListener("click", () => {
   if (!state) return;
@@ -1071,6 +1172,18 @@ el("retry-refresh").addEventListener("click", () => refresh().catch(error));
 // Dropping a file: the desktop app passes real paths in from GTK; browsers may offer file:// URIs.
 async function dropFiles(paths) {
   showDropZone(false);
+  if (standalone) {
+    if (el("picker").open || boom.busy) return;
+    if (paths.length !== 1) {
+      message("Drop one game folder, installer, archive or data file at a time.", true);
+      return;
+    }
+    openBoom();
+    el("boom-source").value = paths[0];
+    boomRender();
+    await boomScan();
+    return;
+  }
   const file = paths.find(path => /\.(exe|msi)$/i.test(path));
   if (el("picker").open) return;
   if (!file) {
@@ -1132,6 +1245,17 @@ document.addEventListener("drop", event => {
   try {
     const session = await connect();
     token = session.token;
+    standalone = session.product === "boomrunner";
+    if (standalone) {
+      el("add-title").textContent = "Bring your classic games to Linux";
+      el("add-boom").querySelector("strong").textContent = "Add a classic game";
+      el("add-boom").querySelector("span").textContent =
+        "Import Doom, Quake or Duke Nukem 3D from an installer, disc, Steam folder or game data.";
+      el("system").querySelector(".muted").textContent =
+        "Tools for importing classic game data and finding native engines. Wine is not needed.";
+      el("drop-zone").querySelector("strong").textContent = "Drop a classic game";
+      el("drop-zone").querySelector("span").textContent = "A game folder, installer, archive or data file";
+    }
     defaults = session.local || defaults;
     el("builder-link").hidden = !session.builder;
     el("quit").hidden = !session.quit;
@@ -1143,7 +1267,8 @@ document.addEventListener("drop", event => {
     if (firstRun) savePreferences({systemChecked: true});
     // New users get the guide until their first game is added; others see what's missing.
     if (!current && el("workspace").hidden) {
-      if (firstRun || !setups.length && !boomGames.length) showView("welcome");
+      if (standalone) showView("library");
+      else if (firstRun || !setups.length && !boomGames.length) showView("welcome");
       else if (system && !system.ready) showView("system");
     }
   } catch (exc) {

@@ -88,6 +88,13 @@ ioquake3 or EDuke32.
 
 **[Read the Boomrunner guide →](docs/BOOMRUNNER.md)**
 
+## Standalone Boomrunner
+
+Boomrunner imports classic Doom, Quake and Duke Nukem 3D game data and plays it with
+native engines. It now has a separately installable desktop app with a red theme,
+its own library and no Wine requirement. Build it with `make boomrunner-deb`.
+See the [Boomrunner guide](docs/BOOMRUNNER.md) for installation and existing-game setup.
+
 ## Winebundle for Batocera
 
 For [Batocera](https://batocera.org) 43 on x86 PCs. Install games right on the Batocera

@@ -153,6 +153,23 @@
         <button type="button" data-step="4">4. Finish</button>
       </nav>
       <p id="summary" role="status"></p>
+      <section id="mono-recovery" class="source-warning" role="alert" hidden>
+        <h3>Wine Mono is missing</h3>
+        <p id="mono-message">This app needs a .NET runtime. Wine reports that Wine Mono is missing from this app's prefix.</p>
+        <p id="mono-detail" class="muted"></p>
+        <div class="actions">
+          <button id="mono-install" type="button">Install Wine Mono</button>
+          <button id="mono-manual" class="secondary" type="button">Show manual steps</button>
+          <button id="mono-retry" type="button" hidden>Retry</button>
+          <button id="mono-cancel" class="secondary" type="button">Cancel</button>
+        </div>
+        <div id="mono-manual-panel" hidden>
+          <p class="muted">Run these commands in a terminal. If the file is still a placeholder,
+            download a Wine Mono MSI compatible with this runner and replace that path. Then
+            return here and choose Retry.</p>
+          <pre id="mono-commands" tabindex="0"></pre>
+        </div>
+      </section>
       <form id="setup" data-panel="1">
         <section>
           <h2 id="choose-title">Choose the installer</h2>
@@ -233,6 +250,33 @@
         <details>
           <summary>Launch arguments</summary>
           <label class="advanced-fields">Game arguments (one per line)<textarea id="args" rows="2"></textarea></label>
+        </details>
+        <details>
+          <summary>Windows runtime troubleshooting</summary>
+          <div class="advanced-fields">
+            <p>A CLR header can hint that an application is managed, but it is not enough
+              by itself to require Wine Mono. Failed startups trigger recovery only when
+              Wine explicitly reports that Wine Mono is missing.</p>
+            <button id="mono-check" class="secondary" type="button">Check .NET runtime</button>
+            <p id="mono-status" class="field-status" role="status"></p>
+            <p>Use this if the game needs the Visual C++ 2015–2022 runtime. Choose the
+              game's architecture by default; some games need both. A check does not prove
+              all dependencies a game requires. It also detects games that compile DirectX
+              shaders and checks for Microsoft's native <code>d3dcompiler_43.dll</code>,
+              which some Wine builds cannot replace reliably.</p>
+            <label>Runtime architecture
+              <select id="runtime-arch"><option value="auto" selected>Match game EXE</option>
+                <option value="x64">x64 (64-bit)</option>
+                <option value="x86">x86 (32-bit)</option></select>
+            </label>
+            <button id="runtime-check" class="secondary" type="button">Check runtime</button>
+            <button id="runtime-install" class="secondary" type="button">Install detected runtimes</button>
+            <p id="runtime-status" class="field-status" role="status"></p>
+            <p class="muted">Downloads use Microsoft sources through HTTPS. Publisher
+              signatures are not independently verified. Winetricks supplies the DirectX
+              shader compiler. Installation changes only this game's Wine prefix; back up
+              important saves first.</p>
+          </div>
         </details>
         <button id="test" type="button" disabled>Test game</button>
         <button id="to-finish" type="button" hidden>Continue to confirmation</button>

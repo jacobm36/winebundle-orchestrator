@@ -351,7 +351,20 @@ def check_boomrunner(family):
                 remedy=fix("Install innoextract.", INNOEXTRACT_INSTALL.get(family)))
 
 
-def check_app_window(root, family, has_gi=None):
+def run_boomrunner():
+    info = distro()
+    checks = [check_boomrunner(info["family"]), check_shortcuts(),
+              check_app_window(Path("/"), info["family"], product="Boomrunner")]
+    archive = boomrunner.tools()["7z"]
+    checks.append(item("archives", "Disc images and archives", "ok" if archive else "optional",
+                       "7-Zip is installed." if archive else
+                       "Install 7zip to unpack disc images and non-ZIP archives. "
+                       "Loose game files and folders work without it."))
+    return {"distro": info, "checks": checks, "ready": True,
+            "warnings": sum(check["status"] == "warning" for check in checks)}
+
+
+def check_app_window(root, family, has_gi=None, product="Winebundle"):
     title = "App window (optional)"
     if has_gi is None:
         has_gi = importlib.util.find_spec("gi") is not None
@@ -359,11 +372,11 @@ def check_app_window(root, family, has_gi=None):
                            for folder in LIBRARY_DIRS[64] for name in WEBKIT_TYPELIBS)
     if found:
         return item("app-window", title, "ok",
-                    "WebKitGTK is installed, so Winebundle opens in its own window.")
+                    f"WebKitGTK is installed, so {product} opens in its own window.")
     return item("app-window", title, "optional",
-                "WebKitGTK isn't installed, so Winebundle opens in your web browser instead "
+                f"WebKitGTK isn't installed, so {product} opens in your web browser instead "
                 "of its own window. Everything still works.",
-                remedy=fix("Install WebKitGTK, then reopen Winebundle.",
+                remedy=fix(f"Install WebKitGTK, then reopen {product}.",
                            WEBKIT_INSTALL.get(family)))
 
 

@@ -17,6 +17,10 @@ import winebundle_gui  # noqa: E402  (also makes lib/ importable)
 from local_setup import applications_folder, desktop_exec  # noqa: E402
 
 APP_ID = "io.github.jacobm36.Winebundle"
+NAME = "Winebundle"
+COMMAND = "winebundle"
+DESCRIPTION = "Install and play Windows games with Wine."
+STANDALONE = False
 PROJECT = Path(__file__).resolve().parent.parent
 ICON = PROJECT / "data" / f"{APP_ID}.svg"
 LAUNCHER = PROJECT / "bin" / "winebundle"
@@ -47,7 +51,7 @@ def batocera_webkit(root=Path("/"), environ=None):
 def pid_file(environ=None):
     environ = os.environ if environ is None else environ
     base = environ.get("XDG_RUNTIME_DIR") or environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
-    return Path(base) / "winebundle" / "app.pid"
+    return Path(base) / COMMAND / "app.pid"
 
 
 def quit_running(path=None, proc=Path("/proc")):
@@ -73,7 +77,15 @@ def system_install(project=PROJECT):
     return Path(project).is_relative_to(SYSTEM_PREFIX)
 
 
-def desktop_entry(launcher=LAUNCHER):
+def desktop_entry(launcher=None):
+    launcher = launcher or LAUNCHER
+    if STANDALONE:
+        return ("[Desktop Entry]\nType=Application\nName=Boomrunner\n"
+                "GenericName=Classic Game Launcher\n"
+                "Comment=Import and play Doom, Quake and Duke Nukem 3D\n"
+                f'Exec="{desktop_exec(str(launcher))}"\nIcon={APP_ID}\nTerminal=false\n'
+                "Categories=Game;\nKeywords=doom;quake;duke;sourceport;games;\n"
+                f"StartupNotify=true\nStartupWMClass={APP_ID}\n")
     return ("[Desktop Entry]\nType=Application\nName=Winebundle\n"
             "GenericName=Windows Game Launcher\n"
             "Comment=Install and play Windows games with Wine\n"
@@ -88,7 +100,7 @@ def menu_files(data_home=None):
             data_home / "icons/hicolor/scalable/apps" / f"{APP_ID}.svg")
 
 
-def install_menu_entry(data_home=None, launcher=LAUNCHER):
+def install_menu_entry(data_home=None, launcher=None):
     entry, icon = menu_files(data_home)
     for path in (entry, icon):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -117,9 +129,13 @@ def close_warning(busy):
     """
     if not busy or busy.get("action") == "play":
         return None
+    if busy.get("action") == "import":
+        return ("A game import is still running",
+                f"Closing {NAME} interrupts this operation. Wait for it to finish to avoid "
+                "incomplete copies or losing the scan results.")
     step = "Installing" if busy.get("action") == "prepare" else "Testing"
     return (f"{step} {busy.get('name', 'a game')} is still running",
-            "If you close Winebundle now, this step's result won't be recorded and "
+            f"If you close {NAME} now, this step's result won't be recorded and "
             "you'll need to repeat it. The installer or game itself will stay open.")
 
 
@@ -132,9 +148,10 @@ def start_server(handler=QuietHandler, refresh=True):
     # A random port avoids clashes; preferences are stored server-side so nothing depends on it.
     # The VM bundle builder is a developer tool, so the app doesn't serve it.
     server = winebundle_gui.WinebundleServer(
-        ("127.0.0.1", 0), handler, secrets.token_urlsafe(32), builder=False)
+        ("127.0.0.1", 0), handler, secrets.token_urlsafe(32), builder=False,
+        standalone=STANDALONE)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    if refresh:
+    if refresh and not STANDALONE:
         # Saved games pick up graphics card changes without being opened.
         threading.Thread(target=server.local.refresh_launchers, daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_port}/"
@@ -210,7 +227,7 @@ def run_window(toolkit):
     from gi.repository import Gio, GLib
 
     GLib.set_prgname(APP_ID)
-    GLib.set_application_name("Winebundle")
+    GLib.set_application_name(NAME)
     app = Gtk.Application(application_id=APP_ID)
     state = {"window": None, "server": None, "closing": False}
     bare = bare_session()
@@ -263,7 +280,7 @@ def run_window(toolkit):
         title, detail = warning
         if gtk4 and hasattr(Gtk, "AlertDialog"):
             dialog = Gtk.AlertDialog(message=title, detail=detail, modal=True,
-                                     buttons=["Keep Winebundle Open", "Close Anyway"],
+                                     buttons=[f"Keep {NAME} Open", "Close Anyway"],
                                      cancel_button=0, default_button=0)
 
             def chosen(dialog, result):
@@ -278,7 +295,7 @@ def run_window(toolkit):
                                    message_type=Gtk.MessageType.WARNING,
                                    buttons=Gtk.ButtonsType.NONE, text=title,
                                    secondary_text=detail)
-        dialog.add_buttons("Keep Winebundle Open", Gtk.ResponseType.CANCEL,
+        dialog.add_buttons(f"Keep {NAME} Open", Gtk.ResponseType.CANCEL,
                            "Close Anyway", Gtk.ResponseType.ACCEPT)
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
 
@@ -292,7 +309,7 @@ def run_window(toolkit):
     def close_requested(window, *_):
         if state["closing"]:
             return False
-        warning = close_warning(state["server"].local.busy())
+        warning = close_warning(state["server"].busy())
         if warning is None:
             return False
         confirm_close(window, warning)
@@ -318,7 +335,7 @@ def run_window(toolkit):
                     str(ICON.parent))
             else:
                 Gtk.IconTheme.get_default().append_search_path(str(ICON.parent))
-        window = Gtk.ApplicationWindow(application=app, title="Winebundle")
+        window = Gtk.ApplicationWindow(application=app, title=NAME)
         window.set_default_size(1180, 820)
         window.set_icon_name(APP_ID)
         if bare:
@@ -326,7 +343,7 @@ def run_window(toolkit):
         view = WebKit.WebView()
         view.connect("decide-policy", decide_policy, url)
         view.connect("notify::title",
-                     lambda view, _: window.set_title(view.get_title() or "Winebundle"))
+                     lambda view, _: window.set_title(view.get_title() or NAME))
         if gtk4:
             add_file_drop(view, Gtk)
             window.set_child(view)
@@ -361,50 +378,65 @@ def run_window(toolkit):
 def run_browser():
     server, url = start_server(winebundle_gui.RequestHandler)
     url = server.launch_url(url)
-    print(f"Winebundle: open {url} in your web browser (Ctrl+C to stop).\n"
+    print(f"{NAME}: open {url} in your web browser (Ctrl+C to stop).\n"
           "This link works once.", flush=True)
     threading.Timer(0.25, webbrowser.open, args=(url,)).start()
     try:
         threading.Event().wait()
     except KeyboardInterrupt:
-        print("\nWinebundle: stopping")
+        print(f"\n{NAME}: stopping")
     finally:
         server.shutdown()
         server.server_close()
     return 0
 
 
+def configure_boomrunner():
+    global APP_ID, NAME, COMMAND, DESCRIPTION, STANDALONE, ICON, LAUNCHER
+    STANDALONE = True
+    NAME = "Boomrunner"
+    COMMAND = "boomrunner"
+    DESCRIPTION = "Import and play Doom, Quake and Duke Nukem 3D with native engines."
+    APP_ID = "io.github.jacobm36.Boomrunner"
+    ICON = PROJECT / "data" / f"{APP_ID}.svg"
+    LAUNCHER = PROJECT / "bin" / COMMAND
+
+
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--boomrunner" in argv:
+        argv.remove("--boomrunner")
+        configure_boomrunner()
     parser = argparse.ArgumentParser(
-        prog="winebundle", description="Install and play Windows games with Wine.")
+        prog=COMMAND, description=DESCRIPTION)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--install-menu-entry", action="store_true",
-                       help="add Winebundle to the application menu")
+                       help=f"add {NAME} to the application menu")
     group.add_argument("--remove-menu-entry", action="store_true",
-                       help="remove Winebundle from the application menu")
+                       help=f"remove {NAME} from the application menu")
     group.add_argument("--browser", action="store_true",
                        help="open in the web browser instead of an app window")
     group.add_argument("--quit", action="store_true",
-                       help="close a Winebundle window that is already open")
+                       help=f"close a {NAME} window that is already open")
     args = parser.parse_args(argv)
 
     if args.quit:
         pid = quit_running()
-        print(f"Closing Winebundle (process {pid})." if pid else "Winebundle isn't open.")
+        print(f"Closing {NAME} (process {pid})." if pid else f"{NAME} isn't open.")
         return 0
 
     if args.install_menu_entry and system_install():
-        print("Winebundle is installed as a package, so it's already in the "
+        print(f"{NAME} is installed as a package, so it's already in the "
               "application menu.")
         return 0
     if args.install_menu_entry:
-        entry, icon = install_menu_entry()
-        print(f"Added Winebundle to the application menu:\n  {entry}\n  {icon}")
+        entry, icon = install_menu_entry(launcher=LAUNCHER)
+        print(f"Added {NAME} to the application menu:\n  {entry}\n  {icon}")
         return 0
     if args.remove_menu_entry:
         removed = remove_menu_entry()
         print("Removed:\n" + "\n".join(f"  {path}" for path in removed) if removed
-              else "Winebundle was not in the application menu.")
+              else f"{NAME} was not in the application menu.")
         return 0
     batocera_webkit()
     toolkit = None if args.browser else load_toolkit()
@@ -419,7 +451,7 @@ def main(argv=None):
         check = winebundle_gui.system_check
         commands = check.WEBKIT_INSTALL.get(check.distro().get("family", ""))
         hint = commands[0] if commands else "your distribution's WebKitGTK 6.0 package"
-        print("Winebundle: the app window needs WebKitGTK; opening in your web browser "
+        print(f"{NAME}: the app window needs WebKitGTK; opening in your web browser "
               f"instead.\nTo get the app window, install: {hint}", file=sys.stderr)
     return run_browser()
 

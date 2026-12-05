@@ -1,6 +1,16 @@
 **Winebundle for Ubuntu** installs your Windows games on Linux and adds them to your
 application menu, each in its own Wine setup, with no terminal needed.
 
+### What's new in 0.2.0
+
+- Runtime recovery for architecture-matched Visual C++, Wine Mono and DirectX
+  shader compilation.
+- Better failure diagnostics, including Windows minidump exception details and
+  captured Wine errors.
+- Boomrunner, for importing Doom, Quake, Duke Nukem 3D and their add-ons into
+  the library using installed native engines.
+- More complete system checks, runtime troubleshooting and desktop packaging.
+
 ### Install
 
 Download `winebundle_*_all.deb` below, then run:

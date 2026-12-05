@@ -1,63 +1,83 @@
 #!/usr/bin/env bash
-# Build winebundle_<version>_all.deb from this checkout. Usage: build-deb.sh [output-dir]
+# Usage: build-deb.sh [--boomrunner] [output-dir]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+PRODUCT=winebundle
+APP_ID="io.github.jacobm36.Winebundle"
+if [[ "${1:-}" == --boomrunner ]]; then
+  PRODUCT=boomrunner
+  APP_ID="io.github.jacobm36.Boomrunner"
+  shift
+fi
 VERSION="${VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION")}"
 OUTPUT="$(mkdir -p "${1:-$ROOT/dist}" && cd "${1:-$ROOT/dist}" && pwd)"
-APP_ID="io.github.jacobm36.Winebundle"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-PACKAGE="$STAGE/winebundle"
-SHARE="$PACKAGE/usr/share/winebundle"
-mkdir -p "$SHARE/worker" "$PACKAGE/DEBIAN" "$PACKAGE/usr/bin" \
+PACKAGE="$STAGE/$PRODUCT"
+SHARE="$PACKAGE/usr/share/$PRODUCT"
+mkdir -p "$SHARE" "$PACKAGE/DEBIAN" "$PACKAGE/usr/bin" \
   "$PACKAGE/usr/share/applications" "$PACKAGE/usr/share/metainfo" \
-  "$PACKAGE/usr/share/icons/hicolor/scalable/apps" "$PACKAGE/usr/share/doc/winebundle"
+  "$PACKAGE/usr/share/icons/hicolor/scalable/apps" "$PACKAGE/usr/share/doc/$PRODUCT"
 
-cp -r "$ROOT/bin" "$ROOT/data" "$ROOT/gui" "$ROOT/lib" "$ROOT/guest" "$SHARE/"
-cp -r "$ROOT/worker/winebundle" "$ROOT/worker/lib" "$ROOT/worker/smoke-tests" "$SHARE/worker/"
+if [[ "$PRODUCT" == boomrunner ]]; then
+  mkdir -p "$SHARE/bin" "$SHARE/data"
+  cp "$ROOT/bin/boomrunner" "$SHARE/bin/"
+  cp "$ROOT/data/$APP_ID.svg" "$SHARE/data/"
+  cp -r "$ROOT/gui" "$ROOT/lib" "$SHARE/"
+else
+  mkdir -p "$SHARE/worker"
+  cp -r "$ROOT/bin" "$ROOT/data" "$ROOT/gui" "$ROOT/lib" "$ROOT/guest" "$SHARE/"
+  cp -r "$ROOT/worker/winebundle" "$ROOT/worker/lib" "$ROOT/worker/smoke-tests" "$SHARE/worker/"
+fi
 cp "$ROOT/VERSION" "$SHARE/"
 find "$SHARE" \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
-ln -s ../share/winebundle/bin/winebundle "$PACKAGE/usr/bin/winebundle"
+ln -s "../share/$PRODUCT/bin/$PRODUCT" "$PACKAGE/usr/bin/$PRODUCT"
 
-python3 - "$ROOT" "$PACKAGE/usr/share/applications/$APP_ID.desktop" <<'PYTHON'
+python3 - "$ROOT" "$PACKAGE/usr/share/applications/$APP_ID.desktop" "$PRODUCT" <<'PYTHON'
 import sys
 sys.path.insert(0, sys.argv[1] + "/gui")
-from winebundle_app import desktop_entry
+import winebundle_app as app
+if sys.argv[3] == "boomrunner":
+    app.configure_boomrunner()
 with open(sys.argv[2], "w") as entry:
-    entry.write(desktop_entry("/usr/bin/winebundle"))
+    entry.write(app.desktop_entry("/usr/bin/" + sys.argv[3]))
 PYTHON
 cp "$ROOT/data/$APP_ID.svg" "$PACKAGE/usr/share/icons/hicolor/scalable/apps/"
 cp "$ROOT/data/$APP_ID.metainfo.xml" "$PACKAGE/usr/share/metainfo/"
-cp "$ROOT/README.md" "$ROOT/LOCAL-SETUP-TUTORIAL.md" "$ROOT/docs/UBUNTU.md" "$PACKAGE/usr/share/doc/winebundle/"
-cat > "$PACKAGE/usr/share/doc/winebundle/copyright" <<'COPYRIGHT'
+if [[ "$PRODUCT" == boomrunner ]]; then
+  cp "$ROOT/docs/BOOMRUNNER.md" "$PACKAGE/usr/share/doc/$PRODUCT/"
+else
+  cp "$ROOT/README.md" "$ROOT/LOCAL-SETUP-TUTORIAL.md" "$ROOT/docs/UBUNTU.md" "$PACKAGE/usr/share/doc/$PRODUCT/"
+fi
+cat > "$PACKAGE/usr/share/doc/$PRODUCT/copyright" <<COPYRIGHT
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: Winebundle
+Upstream-Name: $PRODUCT
 Source: https://github.com/jacobm36/winebundle-orchestrator
 
 Files: *
 Copyright: 2026 Momentum Studios
 License: Expat
 COPYRIGHT
-sed 's/^$/./; s/^/ /' "$ROOT/LICENSE" | tail -n +3 >> "$PACKAGE/usr/share/doc/winebundle/copyright"
+sed 's/^$/./; s/^/ /' "$ROOT/LICENSE" | tail -n +3 >> "$PACKAGE/usr/share/doc/$PRODUCT/copyright"
 
 find "$PACKAGE" -type d -exec chmod 755 {} +
 find "$PACKAGE" -type f -exec chmod 644 {} +
 find "$ROOT/bin" "$ROOT/gui" "$ROOT/guest" "$ROOT/lib" "$ROOT/worker/winebundle" \
   "$ROOT/worker/lib" "$ROOT/worker/smoke-tests" -type f -perm -u+x -printf '%P\t%p\n' |
   while IFS=$'\t' read -r _ source; do
-    chmod 755 "$SHARE/${source#"$ROOT/"}"
+    target="$SHARE/${source#"$ROOT/"}"
+    if [[ -f "$target" ]]; then chmod 755 "$target"; fi
   done
 
 cat > "$PACKAGE/DEBIAN/control" <<CONTROL
-Package: winebundle
+Package: $PRODUCT
 Version: $VERSION
 Architecture: all
 Maintainer: jacobm36 <11908255+jacobm36@users.noreply.github.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$PACKAGE" | cut -f1)
 Depends: python3 (>= 3.10), python3-gi, gir1.2-webkit-6.0 | gir1.2-webkit2-4.1
-Recommends: wine, winetricks, innoextract, 7zip | p7zip-full
 Section: games
 Priority: optional
 Homepage: https://github.com/jacobm36/winebundle-orchestrator
@@ -73,7 +93,19 @@ Description: install and play Windows games with Wine
  Quake III Arena and Duke Nukem 3D releases and can add the games to the
  library, to play with an engine that's already installed.
 CONTROL
+if [[ "$PRODUCT" == boomrunner ]]; then
+  sed -i '/^Description:/,$d' "$PACKAGE/DEBIAN/control"
+  cat >> "$PACKAGE/DEBIAN/control" <<'CONTROL'
+Recommends: innoextract, 7zip | p7zip-full
+Description: import and play classic Doom, Quake and Duke Nukem 3D games
+ Extract game data from installers, disc images, archives and game folders.
+ Play with native source ports already installed on your computer.
+ Wine is not required. Original game data must be supplied by the user.
+CONTROL
+else
+  echo "Recommends: wine, winetricks, innoextract, 7zip | p7zip-full" >> "$PACKAGE/DEBIAN/control"
+fi
 
-DEB="$OUTPUT/winebundle_${VERSION}_all.deb"
+DEB="$OUTPUT/${PRODUCT}_${VERSION}_all.deb"
 dpkg-deb --root-owner-group -Zxz --build "$PACKAGE" "$DEB" >/dev/null
 echo "$DEB"

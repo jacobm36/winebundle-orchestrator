@@ -122,17 +122,28 @@ class JobStore:
 
 
 class WinebundleServer(ThreadingHTTPServer):
-    def __init__(self, address, handler, token, builder=True):
+    def __init__(self, address, handler, token, builder=True, standalone=False):
         super().__init__(address, handler)
         self.token = token
-        self.builder = builder
+        self.standalone = standalone
+        self.builder = builder and not standalone
         # The page opens with this one-time code in its URL fragment and trades it for the
         # token, so other local programs can't simply ask the server for the token.
         self.launch_code = secrets.token_urlsafe(32)
         self.launch_lock = threading.Lock()
+        self.boom_lock = threading.Lock()
+        self.boom_operations = 0
         self.jobs = JobStore()
-        self.local = LocalSetup()
-        self.boom = Boomrunner(trust=LocalSetup._trust)
+        if standalone:
+            data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "boomrunner"
+            cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "boomrunner"
+            self.local = LocalSetup(root=data / "settings", batocera_mode=False)
+            self.boom = Boomrunner(root=data / "games", work=cache / "scans",
+                                   trust=LocalSetup._trust,
+                                   shortcut_prefix="boomrunner-standalone")
+        else:
+            self.local = LocalSetup()
+            self.boom = Boomrunner(trust=LocalSetup._trust)
         # Set by the app window when it needs an in-page Quit button (no title bar).
         self.on_quit = None
 
@@ -145,6 +156,12 @@ class WinebundleServer(ThreadingHTTPServer):
 
     def launch_url(self, base):
         return f"{base}#launch={self.launch_code}"
+
+    def busy(self):
+        with self.boom_lock:
+            if self.boom_operations:
+                return {"action": "import"}
+        return self.local.busy()
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -220,6 +237,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 200,
                 {
                     "token": self.server.token,
+                    "product": "boomrunner" if self.server.standalone else "winebundle",
                     "builder": self.server.builder,
                     "quit": self.server.on_quit is not None,
                     "defaults": {
@@ -237,7 +255,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                         "skipProvision": False,
                         "keepVm": False,
                     },
-                    "local": {"runner": default_runner(), "places": places(),
+                    "local": {"runner": "" if self.server.standalone else default_runner(), "places": places(),
                               "batocera": {"runners": batocera.runners(),
                                            "games": str(batocera.ROMS)}
                               if self.server.local.batocera else None},
@@ -254,11 +272,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not self._authorized():
                 self._send_json(403, {"error": "invalid session token"})
             else:
-                self._send_json(200, system_check.run(self.server.local.root))
+                result = (system_check.run_boomrunner() if self.server.standalone
+                          else system_check.run(self.server.local.root))
+                self._send_json(200, result)
             return
         if path in ("/api/browse", "/api/runner", "/api/installer-check"):
             if not self._authorized():
                 self._send_json(403, {"error": "invalid session token"})
+                return
+            if self.server.standalone and path != "/api/browse":
+                self._send_json(404, {"error": "not available in Boomrunner"})
                 return
             query = parse_qs(urlparse(self.path).query)
             value = query.get("path", [""])[0]
@@ -289,6 +312,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not self._authorized():
                 self._send_json(403, {"error": "invalid session token"})
                 return
+            if self.server.standalone:
+                self._send_json(404, {"error": "not available in Boomrunner"})
+                return
             try:
                 result = (self.server.local.list() if path == "/api/local"
                           else self.server.local.get(path.removeprefix("/api/local/")))
@@ -317,6 +343,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             "/local": STATIC / "local.html",
             "/local.js": STATIC / "local.js",
             "/boom.js": STATIC / "boom.js",
+            "/boomrunner.css": STATIC / "boomrunner.css",
         }
         if self.server.builder:
             pages.update({"/builder": STATIC / "index.html", "/app.js": STATIC / "app.js"})
@@ -329,6 +356,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         except OSError as exc:
             self._send_json(500, {"error": f"cannot read GUI asset: {exc}"})
             return
+        if self.server.standalone and static_path.suffix == ".html":
+            body = body.replace(b"Winebundle", b"Boomrunner").replace(
+                b"Your Windows games", b"Your classic games").replace(
+                b'class="local-setup"', b'class="local-setup boomrunner"')
+            body = body.replace(b"</head>", b'<link rel="stylesheet" href="/boomrunner.css"></head>')
         self._send_bytes(200, CONTENT_TYPES[static_path.suffix], body)
 
     def do_POST(self):
@@ -344,6 +376,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             request = self._read_json()
             if not isinstance(request, dict):
                 raise ConfigError("request must be an object")
+            if self.server.standalone and (path == "/api/local" or path.startswith("/api/local/")):
+                self._send_json(404, {"error": "not available in Boomrunner"})
+                return
             if path == "/api/local":
                 self._send_json(201, {"id": self.server.local.create(request)})
                 return
@@ -377,6 +412,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 elif action == "stop":
                     self.server.local.stop(game_id)
                     self._send_json(200, {"stopped": True})
+                elif action == "mono-cancel":
+                    self._send_json(200, self.server.local.cancel_mono(game_id))
                 else:
                     self.server.local.start(game_id, action, request)
                     self._send_json(202, {"id": game_id})
@@ -396,6 +433,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": str(exc)})
 
     def _boom(self, parts, request):
+        with self.server.boom_lock:
+            self.server.boom_operations += 1
+        try:
+            self._boom_operation(parts, request)
+        finally:
+            with self.server.boom_lock:
+                self.server.boom_operations -= 1
+
+    def _boom_operation(self, parts, request):
         boom = self.server.boom
         if parts == ["scan"]:
             self._send_json(200, boom.scan(request.get("source")))

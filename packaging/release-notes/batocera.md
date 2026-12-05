@@ -1,6 +1,14 @@
 **Winebundle for Batocera** installs Windows games right on your Batocera machine and adds
 them to Batocera's **Windows** menu, ready to play with a controller.
 
+### What's new in 0.2.0
+
+- Architecture-aware Visual C++ runtime detection and repair.
+- Wine Mono recovery with package verification and manual recovery commands.
+- Detection and repair for DirectX shader compiler failures.
+- Better failure diagnostics, including Windows minidump exception details.
+- Boomrunner's expanded game import flow on systems that support native engines.
+
 ### Install or update
 
 On the Batocera machine (over SSH, or in F1 → Applications → xterm), run:

@@ -9,12 +9,15 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import unicodedata
 from pathlib import Path
 
 import batocera
 import graphics
+import wine_mono
+import windows_runtime
 from winebundle_config import ConfigError
 
 
@@ -634,7 +637,7 @@ class LocalSetup:
                     "WINESERVER", "DXVK_FILTER_DEVICE_NAME") + self.graphics_variables:
             env.pop(key, None)
         env.update(WINEPREFIX=str(self._prefix(game_id, config)),
-                   WINEDEBUG="-all", WINESERVER=config["wineserver"])
+                   WINEDEBUG="-all,+err", WINESERVER=config["wineserver"])
         if self.batocera:
             env.update(batocera.wine_environment(config["runner"]))
         if config["gpu"]:
@@ -643,7 +646,8 @@ class LocalSetup:
         return env
 
     def start(self, game_id, action, values):
-        if action not in ("prepare", "test", "play", "compress"):
+        if action not in ("prepare", "test", "play", "compress", "runtime-check",
+                           "runtime-install", "mono-check", "mono-install"):
             raise ConfigError("unknown local operation")
         with self.lock:
             if self.active:
@@ -662,6 +666,45 @@ class LocalSetup:
                     raise ConfigError(f"{target.name} already exists in {target.parent}")
             if action == "prepare" and config["prepared"]:
                 raise ConfigError("this setup is already prepared")
+            if action == "mono-install":
+                recovery = config.get("monoRecovery")
+                if not isinstance(recovery, dict) or not recovery.get("detected"):
+                    raise ConfigError("no confirmed Wine Mono blocker is available to repair")
+                if not recovery.get("canInstall"):
+                    raise ConfigError(recovery.get("mappingReason") or
+                                      recovery.get("runtime", {}).get("reason") or
+                                      "this prefix is not eligible for automatic Wine Mono installation")
+                self._file(config["runner"], "Wine runner", executable=True)
+                self._file(config["wineserver"], "matching wineserver", executable=True)
+            if action == "mono-check":
+                if not self._prefix(game_id, config).is_dir():
+                    raise ConfigError("prepare the game's Wine prefix first")
+                entry = values.get("entrypoint") or config.get("entrypoint") or config["source"]
+                entry = self._file(entry, "application EXE")
+                if Path(entry).suffix.lower() != ".exe":
+                    raise ConfigError("application entrypoint must be an EXE")
+                config = {**config, "_monoCheckEntry": entry}
+            if action in ("runtime-check", "runtime-install"):
+                if not config["prepared"] or not self._prefix(game_id, config).is_dir():
+                    raise ConfigError("prepare the game's Wine prefix first")
+                arch = values.get("architecture")
+                if arch not in ("auto", "x86", "x64"):
+                    raise ConfigError("choose automatic, x86, or x64 runtime detection")
+                entry = self._file(values.get("entrypoint"), "game EXE")
+                if Path(entry).suffix.lower() != ".exe":
+                    raise ConfigError("game entrypoint must be an EXE")
+                if arch == "auto":
+                    arch = windows_runtime.pe_architecture(entry)
+                    if arch not in ("x86", "x64"):
+                        raise ConfigError("could not detect the game EXE architecture; "
+                                          "choose x86 or x64 manually")
+                if config["arch"] == "win32" and arch == "x64":
+                    raise ConfigError("a 32-bit Wine prefix cannot install the x64 runtime")
+                self._file(config["runner"], "Wine runner", executable=True)
+                self._file(config["wineserver"], "matching wineserver", executable=True)
+                config.get("runtimeReports", {}).pop(arch, None)
+                self._write(game_id, config)
+                config = {**config, "_runtimeArch": arch, "_runtimeEntry": entry}
             if action == "play":
                 if not config["prepared"] or not config["accepted"]:
                     raise ConfigError("test gameplay and save the game before playing")
@@ -679,6 +722,8 @@ class LocalSetup:
                     raise ConfigError("game arguments must be a list of strings")
                 config.update(args=args, accepted=False)
                 self._write(game_id, config)
+            if action in ("prepare", "test", "play") and config.pop("monoRecovery", None):
+                self._write(game_id, config)
             self.active = game_id
             self.jobs[game_id] = {"status": "running", "action": action, "error": ""}
             threading.Thread(target=self._run, args=(game_id, action, config), daemon=True).start()
@@ -695,6 +740,16 @@ class LocalSetup:
                            env=self._environment(game_id, config),
                            check=True, timeout=15, capture_output=True)
 
+    def cancel_mono(self, game_id):
+        with self.lock:
+            if self.active == game_id:
+                raise ConfigError("close the game or installer before cancelling recovery")
+            config = self._read(game_id)
+            if not config.pop("monoRecovery", None):
+                raise ConfigError("there is no Wine Mono recovery to cancel")
+            self._write(game_id, config)
+            return {"cancelled": True}
+
     def _run(self, game_id, action, config):
         directory = self._directory(game_id)
         env = self._environment(game_id, config)
@@ -703,14 +758,20 @@ class LocalSetup:
         error = ""
         try:
             with (directory / "activity.log").open("a", buffering=1) as log:
-                def run(arguments, cwd, extra=None, timeout=None):
+                def run(arguments, cwd, extra=None, timeout=None, capture=False, allowed=(0,)):
                     with self.lock:
                         if self.jobs[game_id].get("cancelled"):
                             raise ConfigError("operation stopped by user")
                         log.write(f"\n$ {shlex.join(arguments)}\n")
-                        process = subprocess.Popen(
-                            arguments, cwd=cwd, env={**env, **(extra or {})},
-                            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                        output = tempfile.TemporaryFile() if capture else None
+                        try:
+                            process = subprocess.Popen(
+                                arguments, cwd=cwd, env={**env, **(extra or {})},
+                                stdout=output or log, stderr=subprocess.STDOUT, start_new_session=True)
+                        except OSError:
+                            if output:
+                                output.close()
+                            raise
                         self.process = process
                     try:
                         code = process.wait(timeout=timeout)
@@ -718,8 +779,17 @@ class LocalSetup:
                         os.killpg(process.pid, signal.SIGKILL)
                         process.wait()
                         raise
-                    if code:
-                        raise subprocess.CalledProcessError(code, arguments)
+                    finally:
+                        if output:
+                            output.seek(0)
+                            text = output.read().decode("utf-8", errors="replace")
+                            output.close()
+                            log.write(text)
+                    log.write(f"Exit status: {code}\n")
+                    if code not in allowed:
+                        raise subprocess.CalledProcessError(
+                            code, arguments, output=text if capture else None)
+                    return text if capture else ""
 
                 if action == "prepare":
                     version = subprocess.run(
@@ -733,6 +803,24 @@ class LocalSetup:
                             {"WINEARCH": config["arch"], "WINEDLLOVERRIDES": "mscoree,mshtml="},
                             timeout=180)
                         run([config["wineserver"], "-w"], directory, timeout=180)
+                    if Path(config["source"]).suffix.lower() == ".exe" and wine_mono.clr_header(
+                            config["source"]):
+                        override = run([config["runner"], "reg", "query",
+                                        r"HKCU\Software\Wine\DllOverrides", "/v", "mscoree"],
+                                       directory, timeout=30, capture=True, allowed=(0, 1))
+                        runtime = wine_mono.status(
+                            self._prefix(game_id, config), config["runner"], override)
+                        selected, reason = self._mono_package(config)
+                        runtime["canInstall"] = (
+                            runtime["state"] == "missing" and selected is not None)
+                        config["monoCheck"] = {
+                            "entrypoint": config["source"], "clrHeader": True,
+                            "runtime": runtime, "package": selected,
+                            "mappingReason": reason,
+                        }
+                        log.write("Managed runtime preflight: CLR header found; " +
+                                  (runtime["provider"] or "Wine Mono was not found") +
+                                  ". This hint alone does not block launch.\n")
                     if config["dxvk"]:
                         platforms = [("x32", "system32")] if config["arch"] == "win32" else [
                             ("x64", "system32"), ("x32", "syswow64")]
@@ -752,13 +840,161 @@ class LocalSetup:
                         if Path(config["source"]).suffix.lower() == ".msi":
                             command += ["msiexec", "/i"]
                         run(command + [config["source"]] + config["installArgs"],
-                            Path(config["source"]).parent)
+                            Path(config["source"]).parent, capture=True)
                         run([config["wineserver"], "-w"], directory)
                     with self.lock:
                         if self.jobs[game_id].get("cancelled"):
                             raise ConfigError("operation stopped by user")
                         config["prepared"] = True
                         self._write(game_id, config)
+                elif action in ("runtime-check", "runtime-install"):
+                    arch = config.pop("_runtimeArch")
+                    entry = config.pop("_runtimeEntry")
+                    prefix = self._prefix(game_id, config)
+                    executable_arch = windows_runtime.pe_architecture(entry)
+                    log.write(f"Game executable architecture: {executable_arch or 'unknown'}\n")
+
+                    def inspect_runtime():
+                        missing = windows_runtime.inspect_files(prefix, config["arch"], arch)
+                        key = rf"HKLM\Software\Microsoft\VisualStudio\14.0\VC\Runtimes\{arch}"
+                        output = run([config["runner"], "reg", "query", key], directory,
+                                     timeout=30, capture=True, allowed=(0, 1))
+                        return missing, windows_runtime.registration(output)
+
+                    missing, version = inspect_runtime()
+                    needs_d3dcompiler = windows_runtime.uses_d3dcompiler(entry)
+                    d3d_missing = (windows_runtime.inspect_d3dcompiler(
+                        prefix, config["arch"], executable_arch)
+                        if needs_d3dcompiler and executable_arch in ("x86", "x64") else [])
+                    if action == "runtime-install" and (missing or not version):
+                        with tempfile.TemporaryDirectory(prefix="winebundle-vcredist-") as temp:
+                            installer = Path(temp) / f"vc_redist.{arch}.exe"
+                            log.write("Downloading the Microsoft runtime over HTTPS. "
+                                      "Publisher signature is not independently verified.\n")
+                            digest = windows_runtime.download(arch, installer)
+                            log.write(f"Installer SHA-256: {digest}\n")
+                            with tempfile.NamedTemporaryFile(
+                                    prefix="winebundle-vcredist-", suffix=".log",
+                                    dir=prefix / "drive_c", delete=False) as installer_log:
+                                log_path = Path(installer_log.name)
+                            try:
+                                run([config["runner"], str(installer), "/install", "/quiet",
+                                     "/norestart", "/log", f"C:\\{log_path.name}"],
+                                    directory, timeout=600)
+                                run([config["wineserver"], "-w"], directory, timeout=180)
+                            finally:
+                                try:
+                                    with log_path.open("rb") as details:
+                                        details.seek(0, 2)
+                                        length = details.tell()
+                                        details.seek(max(0, length - 262144))
+                                        data = details.read()
+                                        encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8"
+                                        text = data.decode(encoding, errors="replace")
+                                    if text:
+                                        log.write("\nMicrosoft installer log" +
+                                                  (" (last 256 KiB)" if length > 262144 else "") +
+                                                  f":\n{text}\n")
+                                finally:
+                                    log_path.unlink(missing_ok=True)
+                        missing, version = inspect_runtime()
+                        if missing or not version:
+                            raise ConfigError("runtime installation could not be verified; "
+                                              f"missing or wrong-architecture DLLs: {', '.join(missing) or 'none'}; "
+                                              f"registered version: {version or 'not found'}")
+                    if action == "runtime-install" and needs_d3dcompiler and d3d_missing:
+                        log.write("Installing Microsoft's native DirectX 43 shader compiler "
+                                  "with winetricks. This can fix HLSL games that fail with "
+                                  "Wine's built-in compiler.\n")
+                        run([windows_runtime.winetricks(), "-q", "d3dcompiler_43"],
+                            directory, timeout=600)
+                        run([config["wineserver"], "-w"], directory, timeout=180)
+                        d3d_missing = windows_runtime.inspect_d3dcompiler(
+                            prefix, config["arch"], executable_arch)
+                        if d3d_missing:
+                            raise ConfigError("DirectX shader compiler installation could not "
+                                              "be verified")
+                    report = {"architecture": arch, "entrypoint": entry,
+                              "executableArchitecture": executable_arch,
+                              "missing": missing, "version": version,
+                              "ready": not missing and bool(version),
+                              "d3dcompiler43": {
+                                  "required": needs_d3dcompiler,
+                                  "missing": d3d_missing,
+                                  "ready": not needs_d3dcompiler or not d3d_missing}}
+                    log.write(f"VC runtime {arch}: " +
+                              (f"registered {version}; required DLL architecture checks passed"
+                               if report["ready"] else
+                               f"not verified; missing or wrong-architecture DLLs: "
+                               f"{', '.join(missing) or 'none'}; registered version: {version or 'not found'}")
+                              + ". File versions were not independently verified.\n")
+                    if needs_d3dcompiler:
+                        log.write("DirectX shader compiler: " +
+                                  ("native d3dcompiler_43.dll architecture verified.\n"
+                                   if not d3d_missing else
+                                   "missing or not native; Wine's built-in compiler may reject "
+                                   "the game's shaders.\n"))
+                    with self.lock:
+                        if self.jobs[game_id].get("cancelled"):
+                            raise ConfigError("operation stopped by user")
+                        config.setdefault("runtimeReports", {})[arch] = report
+                        self._write(game_id, config)
+                elif action == "mono-check":
+                    entry = config.pop("_monoCheckEntry")
+                    override = run([config["runner"], "reg", "query",
+                                    r"HKCU\Software\Wine\DllOverrides", "/v", "mscoree"],
+                                   directory, timeout=30, capture=True, allowed=(0, 1))
+                    runtime = wine_mono.status(
+                        self._prefix(game_id, config), config["runner"], override)
+                    selected, reason = self._mono_package(config)
+                    runtime["canInstall"] = runtime["state"] == "missing" and selected is not None
+                    config["monoCheck"] = {
+                        "entrypoint": entry,
+                        "clrHeader": wine_mono.clr_header(entry),
+                        "runtime": runtime,
+                        "package": selected,
+                        "mappingReason": reason,
+                    }
+                    log.write("Managed runtime preflight: " +
+                              (f"CLR header found; " if config["monoCheck"]["clrHeader"] else
+                               "no CLR header found; ") +
+                              f"{runtime['provider'] or 'Wine Mono not found'}.\n")
+                    self._write(game_id, config)
+                elif action == "mono-install":
+                    selected, reason = self._mono_package(config)
+                    if selected is None:
+                        raise ConfigError(reason)
+                    prefix = self._prefix(game_id, config)
+                    recovery = config["monoRecovery"]
+                    with tempfile.TemporaryDirectory(prefix="winebundle-mono-") as temp:
+                        installer = Path(temp) / selected["filename"]
+                        log.write(
+                            f"Downloading Wine Mono {selected['version']} from verified "
+                            "upstream metadata over HTTPS.\n")
+                        digest = wine_mono.download(selected, installer)
+                        log.write(f"Wine Mono installer SHA-256: {digest}\n")
+                        run([config["runner"], "msiexec", "/i", str(installer), "/qn"],
+                            directory, timeout=600, capture=True)
+                        run([config["wineserver"], "-w"], directory, timeout=180)
+                    override = run([config["runner"], "reg", "query",
+                                    r"HKCU\Software\Wine\DllOverrides", "/v", "mscoree"],
+                                   directory, timeout=30, capture=True, allowed=(0, 1))
+                    runtime = wine_mono.status(prefix, config["runner"], override)
+                    if runtime["state"] != "ready":
+                        raise ConfigError("Wine Mono installation could not be verified")
+                    recovery["runtime"] = runtime
+                    recovery["installed"] = True
+                    config["monoRecovery"] = recovery
+                    config["monoCheck"] = {
+                        "entrypoint": recovery.get("values", {}).get("entrypoint") or
+                                      config.get("entrypoint") or config["source"],
+                        "clrHeader": wine_mono.clr_header(
+                            config.get("entrypoint") or config["source"]),
+                        "runtime": runtime, "package": selected, "mappingReason": "",
+                    }
+                    log.write(f"Wine Mono {selected['version']} is available through "
+                              f"{runtime['provider']}: {runtime['path'] or 'registry configuration'}.\n")
+                    self._write(game_id, config)
                 elif action == "compress":
                     prefix = self._prefix(game_id, config)
                     run(batocera.compress_command(prefix, compressed), directory)
@@ -773,11 +1009,58 @@ class LocalSetup:
                     batocera.reload_games()
                     log.write(f"Compressed to {compressed}\n")
                 else:
-                    run([config["runner"], config["entrypoint"]] + config["args"],
-                        Path(config["entrypoint"]).parent)
+                    game_directory = Path(config["entrypoint"]).parent
+                    game_arch = windows_runtime.pe_architecture(config["entrypoint"])
+                    if game_arch in ("x86", "x64") and windows_runtime.uses_d3dcompiler(
+                            config["entrypoint"]):
+                        compiler_missing = windows_runtime.inspect_d3dcompiler(
+                            self._prefix(game_id, config), config["arch"], game_arch)
+                        if compiler_missing:
+                            raise ConfigError(
+                                "this game uses DirectX shader compilation, but the native "
+                                "Microsoft d3dcompiler_43.dll is missing. Install the runtime "
+                                "from the troubleshooting panel before testing it again")
+                    dumps_before, snapshot_error = self._minidump_snapshot(game_directory)
+                    if snapshot_error:
+                        log.write(f"Could not snapshot existing crash dumps: {snapshot_error}\n")
+                    try:
+                        run([config["runner"], config["entrypoint"]] + config["args"],
+                            game_directory, capture=True)
+                    except subprocess.CalledProcessError:
+                        self._log_new_minidumps(log, game_directory, dumps_before)
+                        raise
                     run([config["wineserver"], "-w"], directory)
         except (ConfigError, OSError, subprocess.SubprocessError) as exc:
             error = str(exc)
+            diagnostic = wine_mono.blocker(getattr(exc, "output", ""))
+            if diagnostic:
+                try:
+                    override = subprocess.run(
+                        [config["runner"], "reg", "query",
+                         r"HKCU\Software\Wine\DllOverrides", "/v", "mscoree"],
+                        env=env, capture_output=True, text=True, timeout=30)
+                    runtime = wine_mono.status(
+                        self._prefix(game_id, config), config["runner"], override.stdout)
+                except (OSError, subprocess.SubprocessError) as runtime_error:
+                    runtime = {
+                        "state": "unknown", "provider": "", "path": "", "canInstall": False,
+                        "reason": f"Wine could not inspect the runtime configuration: {runtime_error}",
+                    }
+                selected, reason = self._mono_package(config)
+                retry_values = ({"entrypoint": config.get("entrypoint", ""),
+                                 "args": config.get("args", [])}
+                                if action == "test" else {})
+                recovery = wine_mono.recovery(
+                    action, retry_values, diagnostic, config["runner"],
+                    self._prefix(game_id, config), selected, runtime)
+                recovery["mappingReason"] = reason or recovery["mappingReason"]
+                config["monoRecovery"] = recovery
+                self._write(game_id, config)
+                error = ("This app needs a .NET runtime. Wine reports that Wine Mono "
+                         "is missing from this app's prefix." if runtime["state"] in ("missing", "unknown")
+                         else "Wine reports that Wine Mono is missing, but this prefix "
+                         f"is configured for {runtime['provider']}. Winebundle preserved "
+                         "that configuration; check the runtime conflict.")
             if compressed and not config.get("compressed"):
                 compressed.unlink(missing_ok=True)
             with (directory / "activity.log").open("a") as log:
@@ -797,6 +1080,65 @@ class LocalSetup:
                                      "action": action, "error": error}
                 self.active = None
                 self.process = None
+
+    @staticmethod
+    def _mono_package(config):
+        try:
+            selected = wine_mono.package(config["runner"], config.get("runnerVersion", ""))
+            return selected, ""
+        except ConfigError as exc:
+            return None, str(exc)
+
+    @staticmethod
+    def _minidump_snapshot(directory):
+        try:
+            snapshot = {}
+            for path in directory.glob("*.dmp"):
+                stat = path.stat()
+                snapshot[path.name] = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+            return snapshot, ""
+        except OSError as exc:
+            return None, str(exc)
+
+    @staticmethod
+    def _log_new_minidumps(log, directory, before):
+        if before is None:
+            log.write("Crash dump inspection skipped because the existing dump snapshot failed.\n")
+            return
+        try:
+            dumps = sorted(directory.glob("*.dmp"))
+        except OSError as exc:
+            log.write(f"Could not list crash dumps: {exc}\n")
+            return
+        for path in dumps:
+            try:
+                stat = path.stat()
+            except OSError as exc:
+                log.write(f"Could not inspect crash dump {path.name}: {exc}\n")
+                continue
+            if before.get(path.name) == (stat.st_mtime_ns, stat.st_size, stat.st_ino):
+                continue
+            try:
+                details = windows_runtime.minidump_exception(path)
+            except (OSError, ValueError) as exc:
+                log.write(f"Could not read crash dump {path.name}: {exc}\n")
+                continue
+            if details is None:
+                log.write(f"New dump {path.name} has no readable Windows exception record.\n")
+                continue
+            message = f"Windows crash dump {path.name}: exception 0x{details['code']:08X}"
+            if details["code"] == 0xC0000005:
+                message += " (access violation"
+                if details["access"]:
+                    message += f" attempting to {details['access']}"
+                if details["target"] is not None:
+                    message += f" address 0x{details['target']:X}"
+                message += ")"
+            if details["module"]:
+                module_name = details["module"].replace("\\", "/").rsplit("/", 1)[-1]
+                message += f" in {module_name}"
+            message += f" at 0x{details['address']:X}\n"
+            log.write(message)
 
     def save(self, game_id, accepted, menu=True, desktop=False):
         if not isinstance(menu, bool) or not isinstance(desktop, bool):

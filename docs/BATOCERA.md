@@ -69,6 +69,38 @@ them are kept, so reinstalling brings them back into its library.
 
 ## Troubleshooting
 
+- If a game needs Microsoft Visual C++ 2015–2022, open the game in Winebundle, choose
+  **Test again** if it is already saved, and open **Microsoft Visual C++ runtime
+  troubleshooting**. The runtime architecture defaults to the selected EXE's
+  architecture; choose x64 or x86 manually if needed, then select **Check runtime**.
+  The report checks the selected executable's PE architecture, the selected runtime's
+  registration and three DLLs (including `mfc140u.dll`) in the game's own Wine prefix.
+  An x86 DLL does not satisfy an x64 check. Some games need both runtimes, so check each
+  separately.
+- If appropriate, choose **Install runtime from Microsoft**. Winebundle downloads
+  Microsoft's redistributable over HTTPS, runs it silently with the selected Wine
+  version, waits for completion, and checks the registration and DLL architectures
+  again. The activity log records the result and installer SHA-256. Publisher
+  signatures and individual DLL versions are not independently verified. An existing
+  registration and these DLLs do not guarantee that every dependency or version
+  required by the game is present. Back up important saves before installing.
+- No runtime is installed automatically based on a game's name or architecture.
+  A successful runtime check does not verify graphics or gameplay: test the game
+  again and confirm it yourself. Compressed `.wsquashfs` games cannot be changed
+  in Winebundle.
+- If a failed launch creates a Windows minidump, Winebundle adds its exception code
+  and faulting module to the activity log when available.
+- Games that use D3DX shader compilation are checked for Microsoft's native
+  `d3dcompiler_43.dll`. Installing detected runtimes supplies it through the
+  platform winetricks installation when available. Testing is blocked before
+  launch if a required native compiler is missing.
+- Winebundle detects an explicit Wine `mscoree` diagnostic saying that Wine Mono
+  is not installed, while generic exit status 255 failures remain ordinary errors.
+  Recovery checks for Mono installed in the prefix, a shared Mono runtime supplied
+  by Batocera's selected Wine, and native Microsoft .NET overrides. Native
+  configuration is preserved. A verified Wine runner mapping enables Wine Mono
+  installation in the same prefix; otherwise Winebundle shows shell-safe manual
+  commands and keeps the full log.
 - Winebundle's output is logged to `/userdata/system/logs/winebundle.log`.
 - To start it over SSH with a visible mouse pointer:
 

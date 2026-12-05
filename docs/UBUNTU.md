@@ -179,6 +179,58 @@ when you add a game. A banner in the library summarizes any remaining problems.
    optional), then answer **Did the game work?** with **It works — save game**,
    or **Not yet — test again** to return to testing.
 
+If a game needs Microsoft Visual C++ 2015–2022, open **Microsoft Visual C++
+runtime troubleshooting** on the test step. The default matches the selected
+game executable's x86 or x64 architecture; choose the other architecture manually
+if needed. Check the prefix and optionally install the matching Microsoft
+redistributable silently. Some games need both architectures. The installer uses
+Microsoft's HTTPS link; publisher signatures and individual DLL versions are not
+independently verified. Back up important saves before installing. The runtime
+check does not establish all the game's requirements or verify gameplay; test
+the game separately. When a failed launch creates a Windows minidump, Winebundle
+adds its exception code and faulting module to the activity log when available.
+The same check detects executables and adjacent DLLs that use D3DX shader
+compilation. When Microsoft `d3dcompiler_43.dll` is required, Winebundle can
+install it through winetricks and refuses to test the game with Wine's built-in
+compiler. This resolves games that crash when Wine's compiler reports unsupported
+HLSL features rather than loading the game's title screen.
+
+For managed applications, open **Check .NET runtime** in the same troubleshooting
+section. A PE CLR header is shown as a hint only; native bootstrap programs can
+launch managed code without one, and a CLR header alone does not prove the runtime
+is missing. Winebundle opens recovery only after Wine explicitly reports
+`err:mscoree:CLRRuntimeInfo_GetRuntimeHost Wine Mono is not installed`. Exit
+status 255 by itself is not treated as a Mono error.
+
+Recovery keeps the selected runner and prefix. Winebundle recognizes Wine Mono
+installed in the prefix, a shared runtime supplied beside the selected runner,
+and prefixes configured for native Microsoft .NET. A native configuration is
+preserved, not replaced automatically. For a verified runner mapping, Winebundle
+downloads a versioned upstream MSI, verifies its SHA-256, installs it with the
+selected Wine binary, verifies the prefix, and then offers to retry the original
+action. Wine 9.0 maps to Wine Mono 8.1.0. Unknown runners and failed downloads or
+installs leave shell-safe manual commands and the full activity log available.
+
+A custom runner may provide a `winebundle-runtimes.json` file next to its `wine`
+binary (or one directory above `bin`) with:
+
+```json
+{"wineMono": {
+  "version": "8.1.0",
+  "url": "https://example.invalid/wine-mono-8.1.0-x86.msi",
+  "sha256": "64 lowercase hexadecimal characters",
+  "filename": "wine-mono-8.1.0-x86.msi"
+}}
+```
+
+The URL must be HTTPS and the checksum is verified before installation. For
+example, manual recovery for this NPS Browser setup uses:
+
+```sh
+export WINEPREFIX="/home/jake/.local/share/winebundle/local/nopaystation/prefix"
+/usr/bin/wine msiexec /i "/home/jake/Downloads/wine-mono-8.1.0-x86.msi"
+```
+
 ![A saved game with its menu shortcut and graphics card settings](images/ubuntu-game-ready.png)
 
 After saving, the same **Shortcuts** checkboxes (in **Setup & details**, on
@@ -257,7 +309,7 @@ only that setup's process group and Wine prefix; unsaved progress can be lost.
 Keep the app (or GUI server) running until an install or test finishes, and do
 not run multiple GUI servers against the same local setups. Use a new setup to try a
 different runner or compatibility settings; there is no automatic migration
-or retry matrix. The prototype has no winetricks/dependency editor.
+or retry matrix. The prototype has no general winetricks/dependency editor.
 
 ## Local web GUI
 

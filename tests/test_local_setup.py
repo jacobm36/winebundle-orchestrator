@@ -34,10 +34,13 @@ else:
     (p.parent / "invocation.json").write_text(json.dumps({
         "args": sys.argv[1:], "cwd": os.getcwd(),
         "prefix": str(p), "gpu": os.environ.get("DXVK_FILTER_DEVICE_NAME", ""),
+        "winedebug": os.environ.get("WINEDEBUG", ""),
         "prime": os.environ.get("DRI_PRIME", ""),
         "nvidia": os.environ.get("__NV_PRIME_RENDER_OFFLOAD", "")
     }))
     if "--wait" in sys.argv: time.sleep(20)
+    if "--write-dump" in sys.argv:
+        (pathlib.Path(os.getcwd()) / "test.dmp").write_bytes(b"new dump")
     if "--fail" in sys.argv: sys.exit(7)
 """
 
@@ -95,6 +98,7 @@ class LocalSetupTests(unittest.TestCase):
         subprocess.run([result["launcher"], "extra"], check=True)
         invocation = json.loads((self.store._directory(game_id) / "invocation.json").read_text())
         self.assertEqual(invocation["args"], [str(self.game), "a b", "$(false)", "extra"])
+        self.assertEqual(invocation["winedebug"], "-all,+err")
         self.assertEqual(invocation["gpu"], "Intel")
         self.assertEqual(invocation["cwd"], str(self.base))
         self.assertIn('Exec="', Path(result["desktop"]).read_text())
@@ -256,6 +260,23 @@ class LocalSetupTests(unittest.TestCase):
         self.finish(game_id)
         with self.assertRaisesRegex(ConfigError, "test gameplay and save"):
             self.store.start(game_id, "play", {})
+
+    def test_failed_game_logs_new_minidump_exception(self):
+        game_id = self.create()
+        self.prepare(game_id)
+        (self.base / "old.dmp").write_bytes(b"old dump")
+        with patch("local_setup.windows_runtime.minidump_exception", return_value={
+                "code": 0xC0000005, "address": 0x401234, "module": "C:\\game.exe",
+                "access": "read", "target": 0xDEADBEEF}) as inspect:
+            self.store.start(game_id, "test", {
+                "entrypoint": str(self.game), "args": ["--write-dump", "--fail"]})
+            state = self.finish(game_id)
+        self.assertEqual(state["status"], "failed")
+        inspect.assert_called_once_with(self.base / "test.dmp")
+        activity = (self.store._directory(game_id) / "activity.log").read_text()
+        self.assertIn("Windows crash dump test.dmp: exception 0xC0000005 "
+                      "(access violation attempting to read address 0xDEADBEEF) "
+                      "in game.exe at 0x401234", activity)
 
     def test_play_reports_missing_game_and_runner(self):
         game_id = self.saved_game()

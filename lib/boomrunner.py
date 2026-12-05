@@ -554,12 +554,14 @@ def _desktop_exec(path):
 
 
 class Boomrunner:
-    def __init__(self, root=None, work=None, applications=None, desktop=None, trust=None):
+    def __init__(self, root=None, work=None, applications=None, desktop=None, trust=None,
+                 shortcut_prefix="boomrunner"):
         self.root = Path(root or _home() / ".local/share/winebundle/boomrunner")
         self.work = Path(work or _home() / ".cache/winebundle/boomrunner")
         self.applications = applications
         self.desktop = desktop
         self.trust = trust or (lambda path: None)
+        self.shortcut_prefix = shortcut_prefix
         self.lock = threading.Lock()
         self.scans = {}
         self.extracting = set()
@@ -895,7 +897,7 @@ class Boomrunner:
         entry = (f"[Desktop Entry]\nType=Application\nName={name}\n"
                  f'Exec="{_desktop_exec(config["launcher"])}"\nTerminal=false\n'
                  f"Categories=Game;\nComment=Added by {PRODUCT}\n")
-        filename = f"boomrunner-{game_id}.desktop"
+        filename = f"{self.shortcut_prefix}-{game_id}.desktop"
         for key, wanted, folder in (("desktop", menu, self._applications),
                                     ("desktopShortcut", desktop, self._desktop)):
             previous = Path(config.get(key) or "")

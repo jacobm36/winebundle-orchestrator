@@ -171,7 +171,7 @@ function showFound(previous = null) {
       engine.textContent = "Play with";
       const select = document.createElement("select");
       select.dataset.familyEngine = family.id;
-      for (const option of family.engines) select.add(new Option(option.name, option.id));
+      select.replaceChildren(...family.engines.map(option => new Option(option.name, option.id)));
       if (previous && previous.engines[family.id]) select.value = previous.engines[family.id];
       select.addEventListener("change", boomRender);
       playBox.addEventListener("change", () => { select.disabled = !playBox.checked; });
